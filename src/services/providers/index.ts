@@ -3,6 +3,8 @@ import { claudeProvider } from './claude';
 import { geminiProvider } from './gemini';
 import { grokProvider } from './grok';
 import { localProvider } from './local';
+import { claudeCliProvider } from './claudeCli';
+import { isTauriEnvironment } from '../../utils/platformUtils';
 import { AIModel, AIProvider, AISettings } from '../../types/ai';
 
 // AIプロバイダーの定義
@@ -12,6 +14,7 @@ export const AI_PROVIDERS: AIProvider[] = [
   geminiProvider,
   grokProvider,
   localProvider,
+  claudeCliProvider,
 ];
 
 /**
@@ -22,6 +25,19 @@ export const AI_PROVIDERS: AIProvider[] = [
  * 使われていた値で、既存の挙動を変えないためにそのまま踏襲している。
  */
 export const DEFAULT_MAX_OUTPUT_TOKENS = 8192;
+
+/**
+ * そのプロバイダーで API キーが必要か。未登録の ID は安全側（必要）に倒す。
+ *
+ * 以前は「provider !== 'local'」をキー要否の判定に使っていたが、
+ * キー不要の CLI プロバイダーが加わったため、定義の requiresApiKey を見る。
+ */
+export const providerRequiresApiKey = (providerId?: string): boolean =>
+  AI_PROVIDERS.find((p) => p.id === providerId)?.requiresApiKey ?? true;
+
+/** CLI を子プロセスで起動するプロバイダーか */
+export const isCliProvider = (providerId?: string): boolean =>
+  AI_PROVIDERS.find((p) => p.id === providerId)?.runsViaCli === true;
 
 /** プロバイダーIDとモデルIDからモデル定義を引く。未登録なら undefined。 */
 export const findModel = (providerId?: string, modelId?: string): AIModel | undefined =>
@@ -66,10 +82,13 @@ export const resolveMaxOutputTokens = (
 const isAndroidPlatform = typeof window !== 'undefined' &&
   (window as Window & { __TAURI_PLATFORM__?: string }).__TAURI_PLATFORM__ === 'android';
 
+// CLI は Tauri のデスクトップ版でしか起動できない（ブラウザ版・モバイル版には子プロセスがない）
+const canRunCli = typeof window !== 'undefined' && isTauriEnvironment() &&
+  !(typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+
 // Android環境ではローカルLLMプロバイダーを除外したリスト
-export const AVAILABLE_PROVIDERS: AIProvider[] = isAndroidPlatform
-  ? AI_PROVIDERS.filter(p => !p.isLocal)
-  : AI_PROVIDERS;
+export const AVAILABLE_PROVIDERS: AIProvider[] = AI_PROVIDERS.filter(p =>
+  !(isAndroidPlatform && p.isLocal) && !(p.runsViaCli && !canRunCli));
 
 
 

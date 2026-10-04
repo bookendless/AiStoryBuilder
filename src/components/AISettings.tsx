@@ -3,7 +3,7 @@ import { Settings, Key, Server, Zap, Lightbulb, BookOpen, Search, RefreshCw, Cli
 import { useAI } from '../contexts/useAI';
 import { useProject } from '../contexts/useProject';
 import { ragStore, reindexProject } from '../services/rag';
-import { AI_PROVIDERS, AVAILABLE_PROVIDERS, findModel, getMaxOutputTokens, getDefaultModelId, resolveMaxOutputTokens } from '../services/providers';
+import { AI_PROVIDERS, AVAILABLE_PROVIDERS, findModel, getMaxOutputTokens, getDefaultModelId, resolveMaxOutputTokens, providerRequiresApiKey, isCliProvider } from '../services/providers';
 import { useToast } from './useToast';
 import { useModalNavigation } from '../hooks/useKeyboardNavigation';
 import { Modal } from './common/Modal';
@@ -84,7 +84,7 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
   // 非同期でAPIキーを復号化して設定
   const decryptAndSetApiKey = useCallback(async () => {
     const version = ++keyLoadVersion.current;
-    if (settings.provider && settings.provider !== 'local') {
+    if (settings.provider && providerRequiresApiKey(settings.provider)) {
       const storedKey = settings.apiKeys?.[settings.provider] || settings.apiKey || '';
       let decryptedKey = '';
       try {
@@ -216,7 +216,7 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
 
   const handleTestConnection = async () => {
     // 復号できなかった鍵や暗号文をそのまま資格情報として送信しない
-    if (formData.provider !== 'local') {
+    if (providerRequiresApiKey(formData.provider)) {
       if (!formData.apiKey) {
         setTestResult({ success: false, message: 'APIキーが設定されていません。APIキーを入力してください。' });
         return;
@@ -381,7 +381,7 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
                       {provider.name}
                     </div>
                     <div className="text-sm text-gray-600 dark:text-gray-400 font-['Noto_Sans_JP']">
-                      {provider.isLocal ? 'ローカル実行' : 'クラウドAPI'}
+                      {provider.isLocal ? 'ローカル実行' : provider.runsViaCli ? 'サブスクリプション（CLI）' : 'クラウドAPI'}
                       {provider.requiresApiKey && ' • APIキー必要'}
                     </div>
                   </div>
@@ -796,12 +796,14 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
             接続テスト
           </h4>
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-3 font-['Noto_Sans_JP']">
-            短い本文を生成して設定を確認します。最大4,096トークンの範囲で通常のAPI利用料金がかかります。
+            {isCliProvider(formData.provider)
+              ? '短い本文を生成して、CLI の起動とログイン状態を確認します。サブスクリプションの利用枠をわずかに消費します。'
+              : '短い本文を生成して設定を確認します。最大4,096トークンの範囲で通常のAPI利用料金がかかります。'}
           </p>
 
           <button
             onClick={handleTestConnection}
-            disabled={isTesting || !formData.apiKey && formData.provider !== 'local'}
+            disabled={isTesting || !formData.apiKey && providerRequiresApiKey(formData.provider)}
             className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors font-['Noto_Sans_JP'] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isTesting ? 'テスト中...' : '接続をテスト'}

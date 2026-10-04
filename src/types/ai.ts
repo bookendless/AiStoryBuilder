@@ -5,6 +5,8 @@ export interface AIProvider {
   models: AIModel[];
   requiresApiKey: boolean;
   isLocal?: boolean;
+  /** API ではなく、利用者がインストールした CLI を子プロセスで起動して生成する（デスクトップ版のみ） */
+  runsViaCli?: boolean;
   description?: string;
   apiDocsUrl?: string;
   recommendedUses?: string[];

@@ -40,3 +40,5 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
+# サブスク枠の AI CLI を子プロセスとして起動する（cli_provider.rs）。tauri が既に依存している版を使う
+tokio = { version = "1", features = ["process", "io-util", "sync", "time", "macros", "rt"] }
