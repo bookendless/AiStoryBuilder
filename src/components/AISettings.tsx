@@ -3,7 +3,7 @@ import { Settings, Key, Server, Zap, Lightbulb, BookOpen, Search, RefreshCw, Cli
 import { useAI } from '../contexts/useAI';
 import { useProject } from '../contexts/useProject';
 import { ragStore, reindexProject } from '../services/rag';
-import { AI_PROVIDERS, AVAILABLE_PROVIDERS, findModel, getMaxOutputTokens, getDefaultModelId, resolveMaxOutputTokens, providerRequiresApiKey, isCliProvider } from '../services/providers';
+import { AI_PROVIDERS, AVAILABLE_PROVIDERS, findModel, getMaxOutputTokens, getDefaultModelId, resolveMaxOutputTokens, providerRequiresApiKey } from '../services/providers';
 import { useToast } from './useToast';
 import { useModalNavigation } from '../hooks/useKeyboardNavigation';
 import { Modal } from './common/Modal';
@@ -11,6 +11,8 @@ import { useOverlayBackHandler } from '../contexts/useOverlayBackHandler';
 import { decryptApiKeyAsync, isEncryptedApiKey } from '../utils/securityUtils';
 import { modelSupportsTemperature } from '../utils/modelCapabilities';
 import { aiService } from '../services/aiService';
+import { ChatGptPlanPanel } from './ChatGptPlanPanel';
+import type { ChatGptPlanModelInfo } from '../services/providers/chatgptPlan';
 
 // 保存済みの鍵が復号できないとき（鍵導出の種が変わった場合など）に表示する。
 // このとき入力欄は空のままにする。暗号文を入れると外部APIへそのまま送信されてしまう。
@@ -79,6 +81,16 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
   }, [settings]);
 
   const [formData, setFormData] = useState(buildInitialFormData);
+
+  // ChatGPT プランのモデル一覧はログイン後に取得する。provider.models は中身だけ入れ替わるため、
+  // 再描画のきっかけとして版数を持ち、選択中のモデルが一覧に無ければ先頭に合わせる
+  const [, setChatGptModelsVersion] = useState(0);
+  const handleChatGptModelsChanged = useCallback((models: ChatGptPlanModelInfo[]) => {
+    setChatGptModelsVersion((v) => v + 1);
+    setFormData((prev) => (prev.provider !== 'chatgpt-plan' || models.length === 0 || models.some((m) => m.slug === prev.model)
+      ? prev
+      : { ...prev, model: models[0].slug }));
+  }, []);
   const [activeTab, setActiveTab] = useState<'model' | 'system'>('model');
 
   // 非同期でAPIキーを復号化して設定
@@ -381,7 +393,7 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
                       {provider.name}
                     </div>
                     <div className="text-sm text-gray-600 dark:text-gray-400 font-['Noto_Sans_JP']">
-                      {provider.isLocal ? 'ローカル実行' : provider.runsViaCli ? 'サブスクリプション（CLI）' : 'クラウドAPI'}
+                      {provider.isLocal ? 'ローカル実行' : provider.subscription === 'cli' ? 'サブスクリプション（CLI）' : provider.subscription === 'chatgpt' ? 'サブスクリプション（ChatGPT）' : 'クラウドAPI'}
                       {provider.requiresApiKey && ' • APIキー必要'}
                     </div>
                   </div>
@@ -425,6 +437,9 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
                 </div>
               )}
             </div>
+          )}
+          {selectedProvider?.subscription === 'chatgpt' && (
+            <ChatGptPlanPanel onModelsChanged={handleChatGptModelsChanged} />
           )}
         </div>
 
@@ -796,9 +811,11 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
             接続テスト
           </h4>
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-3 font-['Noto_Sans_JP']">
-            {isCliProvider(formData.provider)
+            {selectedProvider?.subscription === 'cli'
               ? '短い本文を生成して、CLI の起動とログイン状態を確認します。サブスクリプションの利用枠をわずかに消費します。'
-              : '短い本文を生成して設定を確認します。最大4,096トークンの範囲で通常のAPI利用料金がかかります。'}
+              : selectedProvider?.subscription === 'chatgpt'
+                ? '短い本文を生成して、ChatGPT へのログインとモデルを確認します。ChatGPT プランの利用枠をわずかに消費します。'
+                : '短い本文を生成して設定を確認します。最大4,096トークンの範囲で通常のAPI利用料金がかかります。'}
           </p>
 
           <button

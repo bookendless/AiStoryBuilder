@@ -24,7 +24,8 @@ vi.mock('@tauri-apps/api/core', () => {
   return { Channel, invoke };
 });
 
-import { callClaudeCli, getCliCallLog } from '../../services/cliProviderService';
+import { callClaudeCli } from '../../services/cliProviderService';
+import { getSubscriptionCallLog } from '../../services/subscriptionCallLog';
 
 const settings = { provider: 'claude-cli', model: 'claude-sonnet-5', temperature: 0.7, maxTokens: 4000 };
 const baseRequest = (overrides: Partial<AIRequest> = {}): AIRequest => ({
@@ -125,7 +126,7 @@ describe('callClaudeCli', () => {
     mockState.lines = [rateLimit, delta('x'), result()];
     await callClaudeCli(baseRequest({ purpose: 'prose' }), options);
 
-    const log = getCliCallLog();
+    const log = getSubscriptionCallLog();
     const last = log[log.length - 1];
     expect(last).toMatchObject({
       purpose: 'prose', inputTokens: 2200, outputTokens: 300, thinkingTokens: 100,

@@ -79,6 +79,8 @@ describe('resolveMaxOutputTokens', () => {
   });
   it('keeps selection defaults independent of display order', () => {
     for (const provider of AI_PROVIDERS) {
+      // ChatGPT プランはログイン後に /v1/models から一覧を取得するため、固定の既定モデルを持たない
+      if (provider.subscription === 'chatgpt') continue;
       const expected = getDefaultModelId(provider.id);
       expect(provider.models.some(m => m.id === expected)).toBe(true);
       const original = provider.models;

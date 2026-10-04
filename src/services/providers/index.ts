@@ -4,6 +4,7 @@ import { geminiProvider } from './gemini';
 import { grokProvider } from './grok';
 import { localProvider } from './local';
 import { claudeCliProvider } from './claudeCli';
+import { chatgptPlanProvider } from './chatgptPlan';
 import { isTauriEnvironment } from '../../utils/platformUtils';
 import { AIModel, AIProvider, AISettings } from '../../types/ai';
 
@@ -15,6 +16,7 @@ export const AI_PROVIDERS: AIProvider[] = [
   grokProvider,
   localProvider,
   claudeCliProvider,
+  chatgptPlanProvider,
 ];
 
 /**
@@ -35,9 +37,9 @@ export const DEFAULT_MAX_OUTPUT_TOKENS = 8192;
 export const providerRequiresApiKey = (providerId?: string): boolean =>
   AI_PROVIDERS.find((p) => p.id === providerId)?.requiresApiKey ?? true;
 
-/** CLI を子プロセスで起動するプロバイダーか */
-export const isCliProvider = (providerId?: string): boolean =>
-  AI_PROVIDERS.find((p) => p.id === providerId)?.runsViaCli === true;
+/** サブスクリプションの利用枠で生成するプロバイダーか（CLI・Sign in with ChatGPT） */
+export const isSubscriptionProvider = (providerId?: string): boolean =>
+  AI_PROVIDERS.find((p) => p.id === providerId)?.subscription !== undefined;
 
 /** プロバイダーIDとモデルIDからモデル定義を引く。未登録なら undefined。 */
 export const findModel = (providerId?: string, modelId?: string): AIModel | undefined =>
@@ -82,13 +84,14 @@ export const resolveMaxOutputTokens = (
 const isAndroidPlatform = typeof window !== 'undefined' &&
   (window as Window & { __TAURI_PLATFORM__?: string }).__TAURI_PLATFORM__ === 'android';
 
-// CLI は Tauri のデスクトップ版でしか起動できない（ブラウザ版・モバイル版には子プロセスがない）
-const canRunCli = typeof window !== 'undefined' && isTauriEnvironment() &&
+// デスクトップ限定のプロバイダーは Tauri のデスクトップ版でしか動かない
+// （ブラウザ版には子プロセスや待ち受けがなく、モバイル版は当面対象外）
+const isDesktopApp = typeof window !== 'undefined' && isTauriEnvironment() &&
   !(typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
 
 // Android環境ではローカルLLMプロバイダーを除外したリスト
 export const AVAILABLE_PROVIDERS: AIProvider[] = AI_PROVIDERS.filter(p =>
-  !(isAndroidPlatform && p.isLocal) && !(p.runsViaCli && !canRunCli));
+  !(isAndroidPlatform && p.isLocal) && !(p.desktopOnly && !isDesktopApp));
 
 
 

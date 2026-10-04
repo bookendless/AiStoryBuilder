@@ -6,11 +6,12 @@
  * AIResponse に組み立てる。
  *
  * 実験中の機能のため、1回ごとの消費量（トークン量・API 換算額・5時間枠の消費率）を
- * 呼び出しログに残す。先回り生成や全章一括生成がサブスク枠をどれだけ使うかを測るのが目的。
+ * 計測ログ（subscriptionCallLog）に残す。
  */
 
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { AIRequest, AIResponse } from '../types/ai';
+import { recordSubscriptionCall } from './subscriptionCallLog';
 
 interface CliExit {
   exitCode: number | null;
@@ -19,42 +20,6 @@ interface CliExit {
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' ? (v as Json) : {});
-
-/** 1回の CLI 呼び出しの計測結果 */
-export interface CliCallRecord {
-  at: string;
-  model: string;
-  type: AIRequest['type'];
-  purpose?: AIRequest['purpose'];
-  promptChars: number;
-  durationMs: number;
-  inputTokens?: number;
-  outputTokens?: number;
-  thinkingTokens?: number;
-  /** CLI が報告する API 換算額。サブスクでは請求されないが、呼び出しの重さの目安になる */
-  costUsd?: number;
-  /** 呼び出し開始時点の5時間枠・7日枠の消費率（0〜1）。次の呼び出しとの差がこの呼び出しの消費量の目安 */
-  fiveHourUtilization?: number;
-  sevenDayUtilization?: number;
-  rateLimitStatus?: string;
-  ok: boolean;
-  error?: string;
-}
-
-const MAX_LOG = 200;
-const callLog: CliCallRecord[] = [];
-
-/** 計測ログ（新しい順ではなく発生順）。開発者ツールから window.__cliCallLog でも参照できる */
-export const getCliCallLog = (): readonly CliCallRecord[] => callLog;
-
-function record(entry: CliCallRecord): void {
-  callLog.push(entry);
-  if (callLog.length > MAX_LOG) callLog.shift();
-  if (typeof window !== 'undefined') {
-    (window as unknown as { __cliCallLog?: CliCallRecord[] }).__cliCallLog = callLog;
-  }
-  console.info('[CLI呼び出し]', entry);
-}
 
 /** Rust 側が返すエラー文字列を利用者向けの文言にする */
 function describeInvokeError(error: unknown, timeoutMs: number): string {
@@ -173,8 +138,9 @@ export async function callClaudeCli(
     error = `Claude CLI が結果を返しませんでした（終了コード ${exit?.exitCode ?? '不明'}）${stderr ? `: ${stderr.slice(0, 500)}` : ''}`;
   }
 
-  record({
+  recordSubscriptionCall({
     at: new Date(startedAt).toISOString(),
+    provider: request.settings.provider,
     model: request.settings.model,
     type: request.type,
     purpose: request.purpose,

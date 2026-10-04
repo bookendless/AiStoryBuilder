@@ -14,8 +14,9 @@ import { PROMPTS, SYSTEM_PROMPT, STRICTNESS_INSTRUCTIONS, EVALUATION_PROMPT_CAP 
 import { parseJsonLoose } from '../utils/jsonExtract';
 import { normalizeWeaknessDetails } from './evaluation/normalizeWeaknessDetails';
 import { modelSupportsTemperature, isOpenAIReasoningModel } from '../utils/modelCapabilities';
-import { resolveMaxOutputTokens, providerRequiresApiKey, isCliProvider } from './providers';
+import { resolveMaxOutputTokens, providerRequiresApiKey, isSubscriptionProvider } from './providers';
 import { callClaudeCli } from './cliProviderService';
+import { callChatGptPlan } from './chatgptPlanService';
 
 
 class AIService {
@@ -1602,6 +1603,11 @@ class AIService {
                 systemPrompt: request.systemPrompt || SYSTEM_PROMPT,
                 maxOutputTokens: resolveMaxOutputTokens(settings),
               });
+            case 'chatgpt-plan':
+              return callChatGptPlan({ ...request, prompt: sanitizedPrompt, settings }, {
+                systemPrompt: request.systemPrompt || SYSTEM_PROMPT,
+                maxOutputTokens: resolveMaxOutputTokens(settings),
+              });
             default:
               throw new Error('サポートされていないプロバイダーです');
           }
@@ -1611,8 +1617,8 @@ class AIService {
           // 外側のPromise.raceで打ち切ると、受信済みの本文が失われる。
           timeout: 0, // HTTP aborts the response on timeout; partial text remains available.
           retryConfig: {
-            // CLI はサブスクの利用枠を消費するため、失敗しても自動では再試行しない
-            maxRetries: isCliProvider(settings.provider) ? 0 : request.retryLimit ?? (isLocalProvider ? 2 : 3),
+            // サブスクの利用枠を消費するため、失敗しても自動では再試行しない
+            maxRetries: isSubscriptionProvider(settings.provider) ? 0 : request.retryLimit ?? (isLocalProvider ? 2 : 3),
             baseDelay: isLocalProvider ? 2000 : 1000, // ローカルLLMは待機時間を長く
             maxDelay: isLocalProvider ? 15000 : 10000,
             backoffMultiplier: 2

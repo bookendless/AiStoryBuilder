@@ -21,7 +21,8 @@ export const claudeCliProvider: AIProvider = {
   defaultModelId: 'claude-sonnet-5',
   name: 'Claude（サブスクリプション）',
   requiresApiKey: false,
-  runsViaCli: true,
+  subscription: 'cli',
+  desktopOnly: true,
   description: 'インストール済みの Claude Code をヘッドレスで呼び出し、Pro/Max プランの利用枠で生成します。事前にターミナルで claude を起動してログインしておく必要があります。デスクトップ版のみ。',
   recommendedUses: [
     'API キーを用意せずにサブスクリプションで執筆したい場合',

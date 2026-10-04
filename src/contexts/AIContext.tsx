@@ -1,6 +1,6 @@
 import React, { useState, ReactNode, useMemo, useCallback, useEffect } from 'react';
 import { AISettings } from '../types/ai';
-import { getMaxOutputTokens, providerRequiresApiKey, isCliProvider } from '../services/providers';
+import { getMaxOutputTokens, providerRequiresApiKey, isSubscriptionProvider } from '../services/providers';
 import { encryptApiKey, encryptApiKeyAsync } from '../utils/securityUtils';
 import { storageService } from '../services/storageService';
 import { AIContext } from './useAI';
@@ -312,8 +312,8 @@ export const AIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     (settings.provider === 'gemini' && (settings.apiKey || settings.apiKeys?.['gemini'])) ||
     (settings.provider === 'grok' && (settings.apiKey || settings.apiKeys?.['grok'])) ||
     (settings.provider === 'local' && settings.localEndpoint) ||
-    // CLI はアプリ側で認証情報を持たない。ログイン状態は呼び出し時に CLI 自身が判定する
-    isCliProvider(settings.provider)
+    // サブスク枠のプロバイダーは API キーを持たない。ログイン状態は呼び出し時に判定してエラーで知らせる
+    isSubscriptionProvider(settings.provider)
   ), [settings]);
 
   // レガシー形式のAPIキーを検出してログ出力

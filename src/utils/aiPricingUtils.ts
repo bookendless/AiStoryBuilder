@@ -72,12 +72,12 @@ const DEFAULT_PRICE: Record<AIProvider, ModelPrice> = {
   local: { input: 0, output: 0 },
 };
 
-/** CLI 経由でサブスクリプション枠を使うプロバイダー（providers/claudeCli.ts など） */
-const SUBSCRIPTION_PROVIDERS = new Set(['claude-cli']);
+/** サブスクリプション枠を使うプロバイダー（providers/claudeCli.ts・providers/chatgptPlan.ts） */
+const SUBSCRIPTION_PROVIDERS = new Set(['claude-cli', 'chatgpt-plan']);
 
 /** 指定プロバイダー・モデルの概算単価を返す */
 export function getModelPrice(provider: string, model: string): ModelPrice {
-  // サブスクリプション枠（CLI 経由）は従量課金されないため 0 として集計する。
+  // サブスクリプション枠は従量課金されないため 0 として集計する。
   // 未登録扱いにすると下のフォールバックで OpenAI の単価が付き、架空の料金が表示される
   if (SUBSCRIPTION_PROVIDERS.has(provider)) return { input: 0, output: 0 };
   const key = (provider as AIProvider) in PRICE_TABLE ? (provider as AIProvider) : null;

@@ -42,3 +42,12 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-plugin-updater = "2"
 # サブスク枠の AI CLI を子プロセスとして起動する（cli_provider.rs）。tauri が既に依存している版を使う
 tokio = { version = "1", features = ["process", "io-util", "sync", "time", "macros", "rt"] }
+# Sign in with ChatGPT（chatgpt_plan.rs）。トークンは WebView に渡さず Rust 側だけで扱う
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.9"
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+jsonwebtoken = "9"
+tauri-plugin-opener = "2"

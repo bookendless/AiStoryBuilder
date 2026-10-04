@@ -5,8 +5,13 @@ export interface AIProvider {
   models: AIModel[];
   requiresApiKey: boolean;
   isLocal?: boolean;
-  /** API ではなく、利用者がインストールした CLI を子プロセスで起動して生成する（デスクトップ版のみ） */
-  runsViaCli?: boolean;
+  /**
+   * 従量課金の API キーではなく、利用者のサブスクリプション（Pro/Max・ChatGPT Plus/Pro 等）の利用枠で生成する。
+   * 'cli' は利用者がインストールした CLI を子プロセスで起動する方式、'chatgpt' は Sign in with ChatGPT。
+   */
+  subscription?: 'cli' | 'chatgpt';
+  /** デスクトップ版でしか動かない（子プロセスの起動や 127.0.0.1 での待ち受けを使う） */
+  desktopOnly?: boolean;
   description?: string;
   apiDocsUrl?: string;
   recommendedUses?: string[];
