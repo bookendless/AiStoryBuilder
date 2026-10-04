@@ -3,7 +3,8 @@
  * Phase 1: キーボードナビゲーション機能の実装
  */
 
-import { useEffect, useCallback, useRef } from 'react';
+import { useEffect, useCallback, useRef, useContext } from 'react';
+import { pushModalLayer, removeModalLayer, isTopModalLayer, ModalDepthContext } from '../utils/modalStack';
 
 export interface KeyboardNavigationOptions {
   enabled?: boolean;
@@ -148,9 +149,13 @@ export const useModalNavigation = (options: {
     onConfirmRef.current = onConfirm;
   }, [onClose, onConfirm]);
 
+  // 重なったモーダルのうち、いちばん手前のものだけがキー操作を処理する
+  const layerRef = useRef<symbol | null>(null);
+  const depth = useContext(ModalDepthContext);
+
   // フォーカストラップ
   const trapFocus = useCallback((e: KeyboardEvent) => {
-    if (!modalRef.current) return;
+    if (!modalRef.current || !isTopModalLayer(layerRef.current)) return;
 
     if (e.key === 'Escape') {
       onCloseRef.current();
@@ -181,6 +186,7 @@ export const useModalNavigation = (options: {
   // モーダルが開いた時の処理
   useEffect(() => {
     if (isOpen) {
+      layerRef.current = pushModalLayer(depth);
       previousActiveElement.current = document.activeElement as HTMLElement;
       document.addEventListener('keydown', trapFocus);
       document.body.style.overflow = 'hidden';
@@ -209,16 +215,20 @@ export const useModalNavigation = (options: {
     return () => {
       document.removeEventListener('keydown', trapFocus);
       document.body.style.overflow = 'unset';
+      removeModalLayer(layerRef.current);
+      layerRef.current = null;
     };
-  }, [isOpen, trapFocus]);
+  }, [isOpen, trapFocus, depth]);
 
   // onEnter/onSpaceは入力フィールドでは無視されるので安全
   // ただし、useKeyboardNavigationは既に入力フィールドをチェックしている
+  // 手前に別のモーダルが重なっている間は、閉じる・確定の操作を奥へ通さない
+  const isTop = () => isTopModalLayer(layerRef.current);
   useKeyboardNavigation({
     enabled: isOpen,
-    onEscape: () => onCloseRef.current(),
-    onEnter: onConfirmRef.current ? () => onConfirmRef.current?.() : undefined,
-    onSpace: onConfirmRef.current ? () => onConfirmRef.current?.() : undefined
+    onEscape: () => { if (isTop()) onCloseRef.current(); },
+    onEnter: onConfirmRef.current ? () => { if (isTop()) onConfirmRef.current?.(); } : undefined,
+    onSpace: onConfirmRef.current ? () => { if (isTop()) onConfirmRef.current?.(); } : undefined
   });
 
   return { modalRef };
