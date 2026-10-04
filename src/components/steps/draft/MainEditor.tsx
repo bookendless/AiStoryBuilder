@@ -5,6 +5,37 @@ import MarkdownIt from 'markdown-it';
 import MdEditor from 'react-markdown-editor-lite';
 import 'react-markdown-editor-lite/lib/index.css';
 
+/**
+ * ツールバーに出すプラグイン。ライブラリ既定の並びから「クリア」だけを除いたもの。
+ *
+ * クリアは window.confirm の戻り値で確認を取るが、Tauri の dialog プラグインが
+ * window.confirm を Promise を返す関数に置き換えるため、戻り値が常に真と扱われ、
+ * 確認なしで草案が全消去される（加えて確認ダイアログの権限も無いので例外になる）。
+ * 既定に戻したり 'clear' を足したりしないこと。
+ *
+ * ツールバーの絞り込みは config ではなくこの plugins で指定する
+ * （以前の config.toolbar はこのライブラリでは効いていなかった）。
+ */
+const EDITOR_PLUGINS = [
+  'header',
+  'font-bold',
+  'font-italic',
+  'font-underline',
+  'font-strikethrough',
+  'list-unordered',
+  'list-ordered',
+  'block-quote',
+  'block-wrap',
+  'block-code-inline',
+  'block-code-block',
+  'table',
+  'image',
+  'link',
+  'logger',
+  'mode-toggle',
+  'full-screen',
+];
+
 interface Chapter {
   id: string;
   title: string;
@@ -287,6 +318,7 @@ export const MainEditor = forwardRef<MainEditorHandle, MainEditorProps>(({
                           renderHTML={(text: string) => mdParser.render(text)}
                           onChange={handleMarkdownChange}
                           placeholder="ここに草案を執筆してください..."
+                          plugins={EDITOR_PLUGINS}
                           config={{
                             view: {
                               menu: true,
@@ -300,8 +332,6 @@ export const MainEditor = forwardRef<MainEditorHandle, MainEditorProps>(({
                               fullScreen: false,
                               hideMenu: false,
                             },
-                            // 小説執筆向けにツールバーをカスタマイズ（太字、斜体、見出しのみ）
-                            toolbar: ['bold', 'italic', 'heading', '|', 'quote'],
                           }}
                           className="novel-editor"
                         />
