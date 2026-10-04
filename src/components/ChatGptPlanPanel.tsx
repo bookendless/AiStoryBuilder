@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, LogOut, RefreshCw } from 'lucide-react';
 import { Modal } from './common/Modal';
+import { ChatGptLogo } from './ChatGptLogo';
 import {
   getChatGptPlanStatus,
   openChatGptManageUsage,
@@ -106,7 +107,11 @@ export const ChatGptPlanPanel: React.FC<ChatGptPlanPanelProps> = ({ onModelsChan
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-900/20">
-            <span className="text-sm font-semibold text-emerald-800 dark:text-emerald-200">Using ChatGPT plan</span>
+            {/* 利用枠の表示にも ChatGPT のロゴを添える（公式指針）。ロゴの色は承認済みの黒・白に限る */}
+            <span className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+              <ChatGptLogo className="shrink-0 text-black dark:text-white" />
+              Using ChatGPT plan
+            </span>
             <button
               type="button"
               onClick={handleManageUsage}
@@ -135,13 +140,17 @@ export const ChatGptPlanPanel: React.FC<ChatGptPlanPanelProps> = ({ onModelsChan
             ブラウザで ChatGPT にログインし、このアプリで Plus / Pro プランの利用枠を使うことを許可してください。
           </p>
           <div className="flex flex-wrap items-center gap-2">
+            {/* 公式の承認済み形式に合わせる（高さ45px・左右20px・間隔12px・角丸12px・15px/500）。
+                ライトテーマは continue-black（黒地に白）、ダークテーマは白地に黒の形式を使う。
+                公式のフォント（Inter）は外部フォントを読まない方針のためシステムの sans-serif で代える */}
             <button
               type="button"
               onClick={() => { void handleSignIn(); }}
               disabled={isSigningIn || status === null}
-              className="px-4 py-2 rounded-lg bg-gray-900 text-white hover:bg-gray-800 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-3 h-[45px] w-[242px] max-w-full px-5 rounded-xl bg-black text-white dark:bg-white dark:text-black text-[15px] font-medium leading-[18px] font-sans disabled:opacity-50"
             >
-              Continue with ChatGPT
+              <ChatGptLogo className="shrink-0" />
+              <span>Continue with ChatGPT</span>
             </button>
             {isSigningIn && (
               <>

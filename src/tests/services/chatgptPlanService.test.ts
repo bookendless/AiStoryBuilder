@@ -56,11 +56,11 @@ describe('callChatGptPlan', () => {
     expect(response.usage).toEqual({ promptTokens: 120, completionTokens: 40, totalTokens: 160 });
   });
 
-  it('モデル・指示・入力・オプションを Rust 側へ渡す', async () => {
+  it('モデル・指示・入力・出力上限を Rust 側へ渡し、temperature は送らない（プラン利用では非対応）', async () => {
     mockState.replies = [{ events: [delta('x'), completed] }];
     await callChatGptPlan(request(), options);
     expect(generateCalls()[0]).toMatchObject({
-      model: 'gpt-test', instructions: 'あなたは作家です', input: '本文を書いて', temperature: 0.7, maxOutputTokens: 4000,
+      model: 'gpt-test', instructions: 'あなたは作家です', input: '本文を書いて', temperature: null, maxOutputTokens: 4000,
     });
   });
 
@@ -100,16 +100,16 @@ describe('callChatGptPlan', () => {
     expect(generateCalls()).toHaveLength(1);
   });
 
-  it('temperature を拒否されたら外して1回だけ送り直し、そのモデルでは以後送らない', async () => {
-    const model = 'gpt-no-temp';
+  it('max_output_tokens を拒否されたら外して1回だけ送り直し、そのモデルでは以後送らない', async () => {
+    const model = 'gpt-no-max';
     const req = request({ settings: { ...settings, model } });
     mockState.replies = [
-      { reject: 'http:400:{"error":{"code":"unsupported_parameter","message":"Unsupported parameter: \'temperature\'"}}' },
+      { reject: 'http:400:{"error":{"code":"unsupported_parameter","message":"Unsupported parameter: \'max_output_tokens\'"}}' },
       { events: [delta('ok'), completed] },
     ];
     const response = await callChatGptPlan(req, options);
     expect(response.content).toBe('ok');
-    expect(generateCalls().map((a) => a.temperature)).toEqual([0.7, null]);
+    expect(generateCalls().map((a) => a.maxOutputTokens)).toEqual([4000, null]);
 
     mockState.calls = [];
     mockState.replies = [{ events: [delta('again'), completed] }];

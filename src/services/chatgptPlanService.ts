@@ -120,8 +120,9 @@ export async function refreshChatGptPlanModels(): Promise<ChatGptPlanModelInfo[]
 }
 
 /**
- * temperature・max_output_tokens を受け付けないと分かったモデル。
- * 公式ドキュメントに対応可否の記載がないため、拒否されたら外して送り直し、以後は送らない。
+ * max_output_tokens を受け付けないと分かったモデル。
+ * temperature はプラン利用では使えないと公式に明記されている（Preview limitations）ため最初から送らない。
+ * max_output_tokens は対応可否の記載がないため、拒否されたら外して送り直し、以後は送らない。
  */
 const modelsWithoutOptionalParams = new Set<string>();
 
@@ -129,7 +130,7 @@ const rejectsOptionalParams = (error: ApiError) =>
   error.status === 400 && (
     error.code === 'subscription_sharing_unsupported_capability' ||
     error.code === 'unsupported_parameter' ||
-    /temperature|max_output_tokens/.test(error.message)
+    /max_output_tokens/.test(error.message)
   );
 
 interface StreamOutcome {
@@ -201,7 +202,7 @@ async function streamOnce(
         instructions: options.systemPrompt,
         input: request.prompt,
         timeoutMs,
-        temperature: withOptionalParams ? request.settings.temperature : null,
+        temperature: null,
         maxOutputTokens: withOptionalParams ? options.maxOutputTokens : null,
       },
       onEvent: channel,

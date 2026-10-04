@@ -37,6 +37,10 @@ describe('modelSupportsTemperature', () => {
         expect(modelSupportsTemperature('claude-opus-50', 'claude')).toBe(true);
         expect(modelSupportsTemperature('gpt-6-sol', 'openai')).toBe(false);
     });
+    it('サブスク枠のプロバイダーはモデルにかかわらず temperature を送らない', () => {
+        expect(modelSupportsTemperature('claude-haiku-4-5-20251001', 'claude-cli')).toBe(false);
+        expect(modelSupportsTemperature('some-future-model', 'chatgpt-plan')).toBe(false);
+    });
     it.each(['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5', 'o3-mini', 'o4-mini'])(
         'OpenAIリーズニングモデル %s では temperature を送らない',
         (model) => {
