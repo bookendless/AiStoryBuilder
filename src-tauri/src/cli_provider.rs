@@ -9,7 +9,7 @@
 //!   複数人での利用枠の共有は禁止。アプリは agy を改変せず、そのまま起動するだけにする。
 //! - システムプロンプトを渡す手段が無いため、ユーザーメッセージの先頭に入れる。
 //! - プロンプトは `--input-format stream-json` で stdin から1行の user イベントとして渡す
-//!   （公式に文書化された stdin の渡し方。コマンドライン長の上限も避けられる）。
+//!   （公式に文書化された stdin の渡し方。コマンドライン長の上限も避けられる）。`-p` は付けない。
 //!
 //! 設計上の要点:
 //! - シェルを介さず引数配列で起動し、プロンプトは stdin、システムプロンプトは一時ファイルで渡す。
@@ -178,12 +178,14 @@ fn build_claude_command(program: impl Into<OsString>, args: &CliGenerateArgs, di
     cmd
 }
 
-/// agy の起動引数。プロンプトは stdin の stream-json で渡すため、`-p` の値は使われない（公式: stream 入力では -p の内容は捨てられる）
+/// agy の起動引数。プロンプトは stdin の stream-json で渡す。
+/// `-p` は付けない。`-p` は直後の引数をプロンプトとして取り、stream 入力と併用すると
+/// 「コマンドライン上のプロンプトは無視される」エラーで止まる（実機で確認）。
+/// 公式の Headless mode の例も `agy --input-format stream-json --output-format stream-json` だけで起動している。
+/// stdin を閉じるとセッションが終わり、agy は終了する
 fn build_agy_command(program: impl Into<OsString>, model: &str, dir: &Path) -> Command {
     let mut cmd = Command::new(program.into());
     cmd.args([
-        "-p",
-        "stdin",
         "--input-format",
         "stream-json",
         "--output-format",
@@ -546,6 +548,9 @@ mod tests {
         let default = args_of(&build_agy_command("agy", AGY_DEFAULT_MODEL, &dir));
         assert!(!default.contains(&"--model".to_string()));
         assert!(default.windows(2).any(|w| w == ["--input-format", "stream-json"]));
+        // -p やプロンプトになる位置引数があると、stream 入力と併用できないエラーで止まる
+        assert!(!default.iter().any(|a| a == "-p" || a == "--print" || a == "--prompt"), "-p がある: {default:?}");
+        assert!(default.iter().all(|a| a.starts_with("--") || a == "stream-json"), "位置引数がある: {default:?}");
         let chosen = args_of(&build_agy_command("agy", "gemini-3.8-flash", &dir));
         assert!(chosen.windows(2).any(|w| w == ["--model", "gemini-3.8-flash"]));
     }

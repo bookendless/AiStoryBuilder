@@ -183,7 +183,7 @@ export async function callClaudeCli(
 //
 // 出力は公式の Headless mode に書かれた stream-json（init → step_update が複数 → result）。
 // 本文の差分は agent_response の step_update.text_delta に入り、最後の result.response が確定した本文。
-// イベントの包み方（{"type":"step_update","step_update":{...}} か平らな形か）は文書に例が無いため、両方を受け付ける。
+// 公式の例では {"event":"result","result":{...}} の形。type キーや平らな形でも読めるようにしておく。
 // ---------------------------------------------------------------------------
 
 /** 種類名と中身を取り出す。{"type":"x","x":{...}}・{"x":{...}}・{"type":"x",...平ら} のどれでも読む */

@@ -143,8 +143,9 @@ describe('callGeminiCli（Antigravity CLI）', () => {
   });
   const step = (text_delta: string, step_type = 'agent_response') =>
     JSON.stringify({ type: 'step_update', step_update: { step_index: 1, state: 'ACTIVE', step_type, text_delta } });
+  // 公式の Headless mode の例と同じ {"event":"result","result":{...}} の形
   const agyResult = (extra: Record<string, unknown> = {}) => JSON.stringify({
-    type: 'result',
+    event: 'result',
     result: { status: 'SUCCESS', response: 'こんにちは。世界', usage: { input_tokens: 1200, output_tokens: 80, thinking_tokens: 20 }, ...extra },
   });
 
@@ -157,7 +158,7 @@ describe('callGeminiCli（Antigravity CLI）', () => {
 
   it('agy を指定して起動し、本文を流しながら確定した本文を返す', async () => {
     mockState.lines = [
-      JSON.stringify({ type: 'init', init: { cwd: '/tmp' } }),
+      JSON.stringify({ event: 'init', conversation_id: 'c1', init: { cwd: '/tmp' } }),
       step('こんにちは。'),
       step('{"path":"x"}', 'tool'),
       step('世界'),
