@@ -27,7 +27,9 @@ const mount = async () => {
 it('thinking-only max_tokens fails the connection test instead of declaring AI success', async () => {
   vi.mocked(httpService.post).mockResolvedValue({ status: 200, data: { content: [{ type: 'thinking', thinking: '秘密' }], stop_reason: 'max_tokens' } } as never);
   await mount(); fireEvent.click(screen.getByRole('button', { name: '接続をテスト' }));
-  await screen.findByText(/本文を出力する前に最大出力トークン数/);
+  // 実際の aiService 経路を通る（初回はプロバイダー周りの読み込みが乗る）ため、
+  // 既定の 1000ms では遅い CI ランナー（Windows）で間に合わないことがある
+  await screen.findByText(/本文を出力する前に最大出力トークン数/, undefined, { timeout: 5000 });
   expect(screen.queryByText('接続と本文の生成を確認しました。')).toBeNull();
   expect((vi.mocked(httpService.post).mock.calls[0][1] as Record<string, unknown>).max_tokens).toBe(4096);
 });
