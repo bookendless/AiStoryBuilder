@@ -2,6 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { getModelPrice, estimateCost, formatUsd } from '../../utils/aiPricingUtils';
 
 describe('getModelPrice', () => {
+  it('サブスク枠は従量課金されないため 0 円として扱う（OpenAI の単価で架空の料金を出さない）', () => {
+    expect(getModelPrice('claude-cli', 'claude-sonnet-5')).toEqual({ input: 0, output: 0 });
+    expect(getModelPrice('chatgpt-plan', 'gpt-5.6-sol')).toEqual({ input: 0, output: 0 });
+  });
   it('Claude Opusは高単価', () => {
     expect(getModelPrice('claude', 'claude-opus-4-8')).toEqual({ input: 5, output: 25 });
   });

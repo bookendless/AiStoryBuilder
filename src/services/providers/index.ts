@@ -41,6 +41,13 @@ export const providerRequiresApiKey = (providerId?: string): boolean =>
 export const isSubscriptionProvider = (providerId?: string): boolean =>
   AI_PROVIDERS.find((p) => p.id === providerId)?.subscription !== undefined;
 
+/**
+ * 画像・音声の入力を受け付けるプロバイダーか。サブスク枠（CLI・ChatGPT プラン）は受け付けない。
+ * ローカルLLMは画像対応モデル（LLaVA 等）なら受け付けるため true とし、使う側で個別に判断する。
+ */
+export const providerAcceptsMediaInput = (providerId?: string): boolean =>
+  !isSubscriptionProvider(providerId);
+
 /** プロバイダーIDとモデルIDからモデル定義を引く。未登録なら undefined。 */
 export const findModel = (providerId?: string, modelId?: string): AIModel | undefined =>
   AI_PROVIDERS.find((p) => p.id === providerId)?.models.find((m) => m.id === modelId)

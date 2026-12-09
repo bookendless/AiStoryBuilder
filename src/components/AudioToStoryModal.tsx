@@ -4,6 +4,7 @@ import { Modal } from './common/Modal';
 import { useOverlayBackHandler } from '../contexts/useOverlayBackHandler';
 import { useToast } from './useToast';
 import { useAI } from '../contexts/useAI';
+import { providerAcceptsMediaInput, providerRequiresApiKey } from '../services/providers';
 import { aiService } from '../services/aiService';
 import { MEDIA_PROMPT_CAP } from '../services/prompts/media';
 import { parseStoryProposal, validateStoryProposal, StoryProposal } from '../utils/storyProposalParser';
@@ -105,11 +106,15 @@ export const AudioToStoryModal: React.FC<AudioToStoryModalProps> = ({
     setAnalysisProgress('音声を分析中...');
 
     try {
+      if (!providerAcceptsMediaInput(settings.provider)) {
+        throw new Error('選択中のプロバイダー（サブスクリプション）は画像・音声の入力に対応していません。AI設定で APIキーのプロバイダーかローカルLLMを選んでください。');
+      }
       // AI設定の確認（apiKeysから、またはapiKeyから取得）
-      const apiKeyForProvider = settings.provider !== 'local'
+      const needsApiKey = providerRequiresApiKey(settings.provider);
+      const apiKeyForProvider = needsApiKey
         ? (settings.apiKeys?.[settings.provider] || settings.apiKey)
         : '';
-      if (!apiKeyForProvider && settings.provider !== 'local') {
+      if (!apiKeyForProvider && needsApiKey) {
         throw new Error('AI設定でAPIキーを設定してください。');
       }
 

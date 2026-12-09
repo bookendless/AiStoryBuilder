@@ -1,3 +1,5 @@
+import { isSubscriptionProvider } from '../services/providers';
+
 /**
  * モデルごとのAPIパラメータ対応状況の判定。
  *
@@ -27,7 +29,7 @@ export const isOpenAIReasoningModel = (model: string): boolean => {
 export const modelSupportsTemperature = (model: string, provider?: string): boolean => {
   // サブスク枠のプロバイダーは temperature を渡せない。Claude CLI には指定手段が無く、
   // ChatGPT プランは公式に非対応（Sign in with ChatGPT の Preview limitations）
-  if (provider === 'claude-cli' || provider === 'chatgpt-plan') return false;
+  if (isSubscriptionProvider(provider)) return false;
   if (!model) return true;
   if ((!provider || provider === 'claude') && /^claude-(?:opus-4-[789](?:-|$)|(?:opus|sonnet|fable|mythos)-5(?:-|$))/.test(model)) return false;
   if ((!provider || provider === 'openai') && isOpenAIReasoningModel(model)) return false;
