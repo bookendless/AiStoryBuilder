@@ -92,7 +92,9 @@ export function startChatGptSignIn(): { result: Promise<ChatGptSignInResult>; ca
   const result = invoke<ChatGptSignInResult>('chatgpt_sign_in', { requestId }).catch((error: unknown) => {
     const parsed = parseRustError(error);
     if (parsed.code === 'cancelled') throw new Error('ログインを中止しました');
-    if (parsed.code === 'timeout') throw new Error('ログインが5分以内に完了しなかったため中止しました');
+    if (parsed.code === 'timeout') {
+      throw new Error('ログインが5分以内に完了しなかったため中止しました。ブラウザにエラーが表示されてアプリに戻らなかった場合は、「端末の登録をリセット」を押してからもう一度ログインしてください');
+    }
     if (parsed.code?.startsWith('denied:')) throw new Error('ログインが完了しませんでした（ブラウザ側で拒否または中止されました）');
     throw new Error(describeError(parsed));
   });
@@ -100,8 +102,19 @@ export function startChatGptSignIn(): { result: Promise<ChatGptSignInResult>; ca
   return { result, cancel };
 }
 
-export async function signOutChatGpt(): Promise<void> {
-  await invoke('chatgpt_sign_out');
+export interface ChatGptSignOutResult {
+  /** サーバー側でログイン情報の失効を確認できたか。false なら失効を確認できないまま端末から消している */
+  revoked: boolean;
+}
+
+/** 実行中の生成を止め、ログイン情報をサーバー側で失効させてから端末から消す */
+export async function signOutChatGpt(): Promise<ChatGptSignOutResult> {
+  return invoke<ChatGptSignOutResult>('chatgpt_sign_out');
+}
+
+/** ログアウトに加えて、この端末の登録（client_id）を忘れる。次回のログインは初回と同じ手順になる */
+export async function resetChatGptRegistration(): Promise<ChatGptSignOutResult> {
+  return invoke<ChatGptSignOutResult>('chatgpt_reset_registration');
 }
 
 export async function openChatGptManageUsage(): Promise<void> {

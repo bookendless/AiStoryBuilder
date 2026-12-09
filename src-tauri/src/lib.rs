@@ -1,3 +1,6 @@
+// サブスク枠プロバイダーの中断口（cli_provider・chatgpt_plan で共用）
+#[cfg(desktop)]
+mod cancel_registry;
 // 子プロセスを起動できないモバイルでは CLI プロバイダーごと除外する
 #[cfg(desktop)]
 mod cli_provider;
@@ -25,6 +28,7 @@ pub fn run() {
             chatgpt_plan::chatgpt_sign_in,
             chatgpt_plan::chatgpt_status,
             chatgpt_plan::chatgpt_sign_out,
+            chatgpt_plan::chatgpt_reset_registration,
             chatgpt_plan::chatgpt_open_manage_usage,
             chatgpt_plan::chatgpt_list_models,
             chatgpt_plan::chatgpt_generate,
@@ -35,8 +39,12 @@ pub fn run() {
         .setup(|_app| {
             // updaterはデスクトップ専用。無条件にチェーンするとAndroidビルドが通らない
             #[cfg(desktop)]
-            _app.handle()
-                .plugin(tauri_plugin_updater::Builder::new().build())?;
+            {
+                _app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                // 強制終了で消し損ねたシステムプロンプト（本文を含む）を片付ける
+                cli_provider::remove_stale_prompt_files();
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

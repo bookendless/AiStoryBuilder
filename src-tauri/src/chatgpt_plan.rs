@@ -13,8 +13,8 @@
 //!   リフレッシュトークンは使うたびに入れ替わるため、更新処理は直列化する。
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -30,9 +30,14 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 
+use crate::cancel_registry::CancelRegistry;
+
 const AUTHORIZE_URL: &str = "https://auth.openai.com/api/accounts/authorize";
 const TOKEN_URL: &str = "https://auth.openai.com/api/accounts/oauth/token";
 const JWKS_URL: &str = "https://auth.openai.com/.well-known/jwks.json";
+/// 失効エンドポイントは discovery（openid-configuration）の revocation_endpoint を使う（公式の指定）。取得できないときの既定値
+const DISCOVERY_URL: &str = "https://auth.openai.com/.well-known/openid-configuration";
+const DEFAULT_REVOCATION_URL: &str = "https://auth.openai.com/api/accounts/oauth/revoke";
 const ISSUER: &str = "https://auth.openai.com";
 const API_BASE: &str = "https://api.openai.com/v1";
 const SCOPES: &str = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
@@ -53,18 +58,22 @@ const REFRESH_MARGIN_SECS: u64 = 60;
 const ERR_SIGNIN_REQUIRED: &str = "signin_required";
 
 pub struct ChatGptPlan {
-    cancels: Mutex<HashMap<String, oneshot::Sender<()>>>,
-    /// 回転するリフレッシュトークンを2つの呼び出しが同時に使うと、片方が失効扱いになるため直列化する
+    cancels: CancelRegistry,
+    /// 資格情報ファイルの読み書きを直列化する。回転するリフレッシュトークンを2つの呼び出しが同時に使うと
+    /// 片方が失効扱いになり、ログアウト中にリフレッシュが走ると消したはずの資格情報が書き戻されるため
     token_lock: tokio::sync::Mutex<()>,
     http: reqwest::Client,
+    /// discovery から引いた失効エンドポイント。ログアウトのたびに取りに行かない
+    revocation_url: std::sync::OnceLock<String>,
 }
 
 impl Default for ChatGptPlan {
     fn default() -> Self {
         Self {
-            cancels: Mutex::new(HashMap::new()),
+            cancels: CancelRegistry::default(),
             token_lock: tokio::sync::Mutex::new(()),
             http: reqwest::Client::new(),
+            revocation_url: std::sync::OnceLock::new(),
         }
     }
 }
@@ -111,6 +120,13 @@ pub struct SignInResult {
     email: Option<String>,
     /// この端末で初めてのログインか。初回だけ利用枠の説明を出す（公式 UI 指針）
     first_sign_in: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignOutResult {
+    /// サーバー側でリフレッシュトークンの失効を確認できたか。できなければ画面でその旨を伝える（公式の指定）
+    revoked: bool,
 }
 
 #[derive(Serialize)]
@@ -173,16 +189,116 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// 本人だけが読めるファイルとして書く。途中で落ちても壊れたファイルが残らないよう、一時ファイル経由で置き換える
-fn write_private(path: &Path, value: &impl Serialize) -> Result<(), String> {
-    let json = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+fn write_private_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, json).map_err(|e| format!("保存できません: {e}"))?;
+    let _ = std::fs::remove_file(&tmp);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    // 作った瞬間から本人だけが読める権限にする（書いてから変えると、その間だけ他のユーザーが読める）
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
-    std::fs::rename(&tmp, path).map_err(|e| format!("保存できません: {e}"))
+    let written = options.open(&tmp).and_then(|mut file| file.write_all(bytes));
+    if let Err(e) = written.and_then(|_| std::fs::rename(&tmp, path)) {
+        // トークン入りの一時ファイルを残さない
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("保存できません: {e}"));
+    }
+    Ok(())
+}
+
+fn write_private(path: &Path, value: &impl Serialize) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+    write_private_bytes(path, &json)
+}
+
+/// 資格情報を、この OS ユーザーだけが復号できる形にする（Windows は DPAPI）。
+/// 平文のファイルは同じユーザー権限の別プロセスやバックアップ・移動プロファイルの同期からそのまま読めるため
+#[cfg(windows)]
+mod protect {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    /// 暗号化したファイルの先頭に付ける目印。無ければ旧形式（平文の JSON）として読む
+    pub const MAGIC: &[u8] = b"ASB-DPAPI1\n";
+
+    fn take_blob(blob: CRYPT_INTEGER_BLOB) -> Vec<u8> {
+        // SAFETY: 成功時の出力は LocalAlloc で確保された cbData バイトの領域。複製してから解放する
+        unsafe {
+            let bytes = std::slice::from_raw_parts(blob.pbData, blob.cbData as usize).to_vec();
+            LocalFree(blob.pbData as _);
+            bytes
+        }
+    }
+
+    pub fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
+        let input = CRYPT_INTEGER_BLOB { cbData: plain.len() as u32, pbData: plain.as_ptr() as *mut u8 };
+        let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        // SAFETY: input は plain を指し、呼び出し中は生きている。output は成功時に OS が確保する
+        let ok = unsafe {
+            CryptProtectData(&input, std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+        };
+        if ok == 0 {
+            return Err(format!("資格情報を暗号化できません: {}", std::io::Error::last_os_error()));
+        }
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend(take_blob(output));
+        Ok(bytes)
+    }
+
+    /// 目印付きなら復号する。目印が無ければ None（旧形式）、復号に失敗したら Some(Err)
+    pub fn unprotect(data: &[u8]) -> Option<Result<Vec<u8>, String>> {
+        let cipher = data.strip_prefix(MAGIC)?;
+        let input = CRYPT_INTEGER_BLOB { cbData: cipher.len() as u32, pbData: cipher.as_ptr() as *mut u8 };
+        let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        // SAFETY: protect と同じ
+        let ok = unsafe {
+            CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+        };
+        if ok == 0 {
+            return Some(Err(format!("資格情報を復号できません: {}", std::io::Error::last_os_error())));
+        }
+        Some(Ok(take_blob(output)))
+    }
+}
+
+/// Windows 以外は、本人だけが読める権限（0600）のファイルに平文で置く
+#[cfg(not(windows))]
+mod protect {
+    pub fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
+        Ok(plain.to_vec())
+    }
+
+    pub fn unprotect(_data: &[u8]) -> Option<Result<Vec<u8>, String>> {
+        None
+    }
+}
+
+fn write_credentials(dir: &Path, credentials: &Credentials) -> Result<(), String> {
+    let json = serde_json::to_vec(credentials).map_err(|e| e.to_string())?;
+    write_private_bytes(&credentials_path(dir), &protect::protect(&json)?)
+}
+
+/// 資格情報を読む。暗号化前の旧形式（平文）なら、migrate のとき読んだついでに暗号化して書き直す。
+/// 書き直しは token_lock を持っているときだけ行う（リフレッシュと競合すると、回転済みの古いトークンで上書きしてしまう）
+fn read_credentials(dir: &Path, migrate: bool) -> Option<Credentials> {
+    let bytes = std::fs::read(credentials_path(dir)).ok()?;
+    match protect::unprotect(&bytes) {
+        Some(Ok(plain)) => serde_json::from_slice(&plain).ok(),
+        // 別のユーザー・別の PC で作られたなど、復号できないものはログアウト状態として扱う
+        Some(Err(_)) => None,
+        None => {
+            let credentials: Credentials = serde_json::from_slice(&bytes).ok()?;
+            if migrate && cfg!(windows) {
+                let _ = write_credentials(dir, &credentials);
+            }
+            Some(credentials)
+        }
+    }
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
@@ -240,7 +356,9 @@ async fn respond_html(stream: &mut TcpStream, status: &str, message: &str) {
     .await;
 }
 
-/// ブラウザからのリダイレクトを1件受け取る。/callback 以外（favicon など）は 404 を返して待ち続ける
+/// ブラウザからのリダイレクトを1件受け取る。/callback 以外（favicon など）は 404 を返して待ち続ける。
+/// state が一致しないものも 400 を返して待ち続ける。ここで打ち切ると、ローカルの任意のプロセスや
+/// ブラウザで開いたページが偽のリクエストを1件送るだけでログインを妨害できてしまうため
 async fn wait_for_callback(listener: &TcpListener, expected_state: &str) -> Result<Callback, String> {
     loop {
         let (mut stream, _) = listener.accept().await.map_err(|e| format!("コールバックを受け取れません: {e}"))?;
@@ -270,13 +388,16 @@ async fn wait_for_callback(listener: &TcpListener, expected_state: &str) -> Resu
             respond_html(&mut stream, "404 Not Found", "").await;
             continue;
         }
-        let url = url::Url::parse(&format!("http://127.0.0.1{path}")).map_err(|e| e.to_string())?;
+        let Ok(url) = url::Url::parse(&format!("http://127.0.0.1{path}")) else {
+            respond_html(&mut stream, "400 Bad Request", "").await;
+            continue;
+        };
         let params: HashMap<String, String> = url.query_pairs().into_owned().collect();
 
         // state が違うリクエストは別の誰かが投げたものとみなし、コードを使わない（CSRF 対策）
         if params.get("state").map(String::as_str) != Some(expected_state) {
             respond_html(&mut stream, "400 Bad Request", "ログイン要求が一致しません。アプリからもう一度やり直してください。").await;
-            return Err("ログイン要求が一致しませんでした。もう一度やり直してください".into());
+            continue;
         }
         if let Some(error) = params.get("error") {
             respond_html(&mut stream, "200 OK", "ログインは完了しませんでした。このタブを閉じてアプリに戻ってください。").await;
@@ -326,7 +447,27 @@ fn is_expired_grant_error(body: &str) -> bool {
         .and_then(|e| e.as_str())
         .or_else(|| error.and_then(|e| e.get("code")).and_then(|c| c.as_str()))
         .unwrap_or("");
-    matches!(code, "invalid_grant" | "refresh_token_expired" | "token_expired")
+    // 公式の「Errors and recovery」の Refresh errors に挙がっているコード
+    matches!(
+        code,
+        "invalid_grant"
+            | "invalid_refresh_token"
+            | "token_expired"
+            | "refresh_token_expired"
+            | "refresh_token_invalidated"
+            | "refresh_token_reused"
+    )
+}
+
+/// トークンエンドポイントのエラーが「クライアントの登録が無効」を表すか
+fn is_invalid_client_error(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| {
+            let error = v.get("error")?;
+            error.as_str().or_else(|| error.get("code").and_then(|c| c.as_str())).map(str::to_string)
+        })
+        .is_some_and(|code| code == "invalid_client")
 }
 
 fn scopes_of(scope: Option<&str>) -> Vec<String> {
@@ -342,10 +483,9 @@ pub async fn chatgpt_sign_in(
     if !is_safe_request_id(&request_id) {
         return Err("不正なリクエストIDです".into());
     }
-    let (cancel_tx, cancel_rx) = oneshot::channel();
-    state.cancels.lock().unwrap().insert(request_id.clone(), cancel_tx);
+    let cancel_rx = state.cancels.register(&request_id);
     let result = sign_in(&app, &state, cancel_rx).await;
-    state.cancels.lock().unwrap().remove(&request_id);
+    state.cancels.unregister(&request_id);
     result
 }
 
@@ -427,6 +567,12 @@ async fn sign_in(app: &AppHandle, state: &ChatGptPlan, cancel_rx: oneshot::Recei
     if !response.status().is_success() {
         let status = response.status().as_u16();
         let body = response.text().await.unwrap_or_default();
+        // 保存していた client_id が無効になっている。残すと以後のログインがすべて同じ失敗を繰り返すため消す
+        if is_invalid_client_error(&body) {
+            host.client_id = None;
+            let _ = write_private(&host_path(&dir), &host);
+            return Err("この端末の登録が無効になっていたため解除しました。もう一度ログインしてください".into());
+        }
         return Err(format!("トークンを取得できません（{status}）: {}", truncate(&body, 500)));
     }
     let tokens: TokenResponse = response.json().await.map_err(|e| format!("トークンを読めません: {e}"))?;
@@ -449,7 +595,10 @@ async fn sign_in(app: &AppHandle, state: &ChatGptPlan, cancel_rx: oneshot::Recei
         expires_at: now_secs() + tokens.expires_in.unwrap_or(3600),
         scopes,
     };
-    write_private(&credentials_path(&dir), &credentials)?;
+    // 走行中のリフレッシュが古いアカウントの資格情報で上書きしないよう、書き込みだけはロックの中で行う。
+    // ブラウザでの待ち（最大5分）の間ロックを持つと、その間の生成がすべて止まるため
+    let _guard = state.token_lock.lock().await;
+    write_credentials(&dir, &credentials)?;
     Ok(SignInResult { email: claims.email, first_sign_in })
 }
 
@@ -457,7 +606,7 @@ async fn sign_in(app: &AppHandle, state: &ChatGptPlan, cancel_rx: oneshot::Recei
 async fn valid_access_token(app: &AppHandle, state: &ChatGptPlan) -> Result<String, String> {
     let _guard = state.token_lock.lock().await;
     let dir = data_dir(app)?;
-    let mut credentials = read_json::<Credentials>(&credentials_path(&dir)).ok_or(ERR_SIGNIN_REQUIRED)?;
+    let mut credentials = read_credentials(&dir, true).ok_or(ERR_SIGNIN_REQUIRED)?;
     if credentials.expires_at > now_secs() + REFRESH_MARGIN_SECS {
         return Ok(credentials.access_token);
     }
@@ -496,24 +645,102 @@ async fn valid_access_token(app: &AppHandle, state: &ChatGptPlan) -> Result<Stri
     if tokens.scope.is_some() {
         credentials.scopes = scopes_of(tokens.scope.as_deref());
     }
-    write_private(&credentials_path(&dir), &credentials)?;
+    write_credentials(&dir, &credentials)?;
     Ok(credentials.access_token)
 }
 
 #[tauri::command]
 pub fn chatgpt_status(app: AppHandle) -> Result<PlanStatus, String> {
+    // 書き込みは一時ファイルからの置き換えなので、ロックなしでも書きかけを読むことはない。
+    // ロックを取ると、ログアウトやリフレッシュの通信中に設定画面の表示が止まる
     let dir = data_dir(&app)?;
-    let credentials = read_json::<Credentials>(&credentials_path(&dir));
+    let credentials = read_credentials(&dir, false);
     Ok(PlanStatus {
         signed_in: credentials.is_some(),
         email: credentials.and_then(|c| c.email),
     })
 }
 
-#[tauri::command]
-pub fn chatgpt_sign_out(app: AppHandle) -> Result<(), String> {
-    let dir = data_dir(&app)?;
+/// 失効エンドポイントの URL。discovery から引けなければ既定値を使う（引けたものだけ覚えておく）
+async fn revocation_url(state: &ChatGptPlan) -> String {
+    if let Some(url) = state.revocation_url.get() {
+        return url.clone();
+    }
+    let discovered = async {
+        let doc: serde_json::Value = state.http.get(DISCOVERY_URL).timeout(Duration::from_secs(5)).send().await.ok()?.json().await.ok()?;
+        doc.get("revocation_endpoint")?.as_str().map(str::to_string)
+    };
+    match discovered.await {
+        Some(url) => state.revocation_url.get_or_init(|| url).clone(),
+        None => DEFAULT_REVOCATION_URL.to_string(),
+    }
+}
+
+/// リフレッシュトークンをサーバー側で失効させる。通信失敗・5xx・429 は間隔を空けて再試行する（公式の指定）
+async fn revoke_refresh_token(state: &ChatGptPlan, credentials: &Credentials) -> bool {
+    let http = &state.http;
+    let url = revocation_url(state).await;
+    for (attempt, delay_ms) in [0u64, 500, 1500].into_iter().enumerate() {
+        if delay_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        }
+        let result = http
+            .post(&url)
+            .timeout(Duration::from_secs(15))
+            .form(&[
+                ("token", credentials.refresh_token.as_str()),
+                ("token_type_hint", "refresh_token"),
+                ("client_id", credentials.client_id.as_str()),
+            ])
+            .send()
+            .await;
+        match result {
+            // 既に無効なトークンでも 200 が返る
+            Ok(response) if response.status().is_success() => return true,
+            Ok(response) if !response.status().is_server_error() && response.status() != reqwest::StatusCode::TOO_MANY_REQUESTS => return false,
+            _ if attempt == 2 => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// 実行中の生成を止め、リフレッシュトークンを失効させてから資格情報を消す
+async fn sign_out(app: &AppHandle, state: &ChatGptPlan) -> Result<SignOutResult, String> {
+    state.cancels.cancel_all();
+    let _guard = state.token_lock.lock().await;
+    let dir = data_dir(app)?;
+    let revoked = match read_credentials(&dir, true) {
+        Some(credentials) => revoke_refresh_token(state, &credentials).await,
+        // 資格情報が無ければ失効させるものも無い
+        None => true,
+    };
     clear_credentials(&dir);
+    Ok(SignOutResult { revoked })
+}
+
+#[tauri::command]
+pub async fn chatgpt_sign_out(app: AppHandle, state: State<'_, ChatGptPlan>) -> Result<SignOutResult, String> {
+    sign_out(&app, &state).await
+}
+
+/// ログアウトに加えて、この端末に発行された client_id を忘れる。次のログインは新規登録からやり直す。
+/// OpenAI 側で client_id が取り消されると認可画面がアプリへ戻ってこないため、利用者が抜け出せるようにする
+#[tauri::command]
+pub async fn chatgpt_reset_registration(app: AppHandle, state: State<'_, ChatGptPlan>) -> Result<SignOutResult, String> {
+    let result = sign_out(&app, &state).await?;
+    let dir = data_dir(&app)?;
+    if let Some(mut host) = read_json::<HostInfo>(&host_path(&dir)) {
+        host.client_id = None;
+        write_private(&host_path(&dir), &host)?;
+    }
+    Ok(result)
+}
+
+/// アクセストークンが拒否された（401）ときに資格情報を消す。リフレッシュの書き込みと競合しないようロックの中で行う
+async fn clear_credentials_locked(app: &AppHandle, state: &ChatGptPlan) -> Result<(), String> {
+    let _guard = state.token_lock.lock().await;
+    clear_credentials(&data_dir(app)?);
     Ok(())
 }
 
@@ -537,7 +764,7 @@ pub async fn chatgpt_list_models(app: AppHandle, state: State<'_, ChatGptPlan>) 
         .map_err(|e| format!("モデル一覧を取得できません: {e}"))?;
     let status = response.status().as_u16();
     if status == 401 {
-        clear_credentials(&data_dir(&app)?);
+        clear_credentials_locked(&app, &state).await?;
         return Err(ERR_SIGNIN_REQUIRED.into());
     }
     let body: serde_json::Value = if response.status().is_success() {
@@ -550,7 +777,7 @@ pub async fn chatgpt_list_models(app: AppHandle, state: State<'_, ChatGptPlan>) 
     let list = body.get("models").or_else(|| body.get("data")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
     let models = list
         .iter()
-        .filter(|m| m.get("visibility").and_then(|v| v.as_str()).map_or(true, |v| v == "list"))
+        .filter(|m| m.get("visibility").and_then(|v| v.as_str()).is_none_or(|v| v == "list"))
         .filter_map(|m| {
             let slug = m.get("slug").or_else(|| m.get("id"))?.as_str()?.to_string();
             let display_name = m.get("display_name").and_then(|v| v.as_str()).unwrap_or(&slug).to_string();
@@ -570,13 +797,12 @@ pub async fn chatgpt_generate(
     if !is_safe_request_id(&args.request_id) {
         return Err("不正なリクエストIDです".into());
     }
-    let (cancel_tx, cancel_rx) = oneshot::channel();
-    state.cancels.lock().unwrap().insert(args.request_id.clone(), cancel_tx);
+    let cancel_rx = state.cancels.register(&args.request_id);
     let result = generate(&app, &state, &args, cancel_rx, |line| {
         let _ = on_event.send(line);
     })
     .await;
-    state.cancels.lock().unwrap().remove(&args.request_id);
+    state.cancels.unregister(&args.request_id);
     result
 }
 
@@ -616,7 +842,7 @@ async fn generate(
     if !response.status().is_success() {
         let text = response.text().await.unwrap_or_default();
         if status == 401 {
-            clear_credentials(&data_dir(app)?);
+            clear_credentials_locked(app, state).await?;
         }
         return Err(format!("http:{status}:{}", truncate(&text, 2000)));
     }
@@ -661,9 +887,7 @@ async fn generate(
 
 #[tauri::command]
 pub fn chatgpt_cancel(state: State<'_, ChatGptPlan>, request_id: String) {
-    if let Some(tx) = state.cancels.lock().unwrap().remove(&request_id) {
-        let _ = tx.send(());
-    }
+    state.cancels.cancel(&request_id);
 }
 
 #[cfg(test)]
@@ -699,6 +923,78 @@ mod tests {
         assert!(is_expired_grant_error(r#"{"error":{"code":"refresh_token_expired","message":"x"}}"#));
         assert!(!is_expired_grant_error(r#"{"error":"invalid_request","error_description":"unknown parameter"}"#));
         assert!(!is_expired_grant_error("Bad Gateway"));
+        assert!(is_expired_grant_error(r#"{"error":"refresh_token_reused"}"#));
+        assert!(is_expired_grant_error(r#"{"error":{"code":"refresh_token_invalidated"}}"#));
+    }
+
+    #[test]
+    fn invalid_client_is_detected() {
+        assert!(is_invalid_client_error(r#"{"error":"invalid_client","error_description":"x"}"#));
+        assert!(is_invalid_client_error(r#"{"error":{"code":"invalid_client"}}"#));
+        assert!(!is_invalid_client_error(r#"{"error":"invalid_grant"}"#));
+        assert!(!is_invalid_client_error("oops"));
+    }
+
+    fn sample_credentials() -> Credentials {
+        Credentials {
+            email: Some("a@example.com".into()),
+            subject: "user-1".into(),
+            client_id: "oaiapp_1".into(),
+            access_token: "access".into(),
+            refresh_token: "refresh".into(),
+            expires_at: 1,
+            scopes: vec![PLAN_SCOPE.into()],
+        }
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("asb-chatgpt-test-{name}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn credentials_round_trip_without_plaintext_tokens_on_windows() {
+        let dir = temp_dir("roundtrip");
+        write_credentials(&dir, &sample_credentials()).unwrap();
+        let raw = std::fs::read(credentials_path(&dir)).unwrap();
+        if cfg!(windows) {
+            assert!(!String::from_utf8_lossy(&raw).contains("refresh"), "平文のトークンが残っている");
+        }
+        let read = read_credentials(&dir, true).expect("読み戻せる");
+        assert_eq!(read.refresh_token, "refresh");
+        assert!(!dir.join("credentials.tmp").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn legacy_plaintext_credentials_are_migrated() {
+        let dir = temp_dir("legacy");
+        std::fs::write(credentials_path(&dir), serde_json::to_vec(&sample_credentials()).unwrap()).unwrap();
+        let read = read_credentials(&dir, true).expect("旧形式も読める");
+        assert_eq!(read.access_token, "access");
+        if cfg!(windows) {
+            let raw = std::fs::read(credentials_path(&dir)).unwrap();
+            assert!(!String::from_utf8_lossy(&raw).contains("refresh"), "読み込み時に暗号化されていない");
+        }
+        assert_eq!(read_credentials(&dir, true).unwrap().refresh_token, "refresh");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn corrupted_credentials_are_treated_as_signed_out() {
+        let dir = temp_dir("corrupt");
+        let mut bytes = protect::protect(b"{}").unwrap();
+        if cfg!(windows) {
+            // 暗号文を壊す
+            let last = bytes.len() - 1;
+            bytes[last] ^= 0xff;
+        } else {
+            bytes = b"not json".to_vec();
+        }
+        std::fs::write(credentials_path(&dir), bytes).unwrap();
+        assert!(read_credentials(&dir, true).is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -738,18 +1034,19 @@ mod tests {
             String::from_utf8_lossy(&out).into_owned()
         };
 
-        let client = tokio::spawn(send("/callback?state=wrong&code=abc"));
-        assert!(wait_for_callback(&listener, "expected").await.is_err());
-        assert!(client.await.unwrap().starts_with("HTTP/1.1 400"));
-
-        let favicon = tokio::spawn(send("/favicon.ico"));
-        let ok = tokio::spawn(async move {
-            favicon.await.unwrap();
-            send("/callback?state=expected&code=abc&client_id=oaiapp_1").await
+        // state の違う偽のリクエストと favicon には応答だけ返し、同じ待ち受けのまま本物を受け取る
+        let clients = tokio::spawn(async move {
+            let forged = send("/callback?state=wrong&code=evil").await;
+            let favicon = send("/favicon.ico").await;
+            let ok = send("/callback?state=expected&code=abc&client_id=oaiapp_1").await;
+            (forged, favicon, ok)
         });
         let callback = wait_for_callback(&listener, "expected").await.unwrap();
         assert_eq!(callback.code, "abc");
         assert_eq!(callback.client_id.as_deref(), Some("oaiapp_1"));
-        assert!(ok.await.unwrap().starts_with("HTTP/1.1 200"));
+        let (forged, favicon, ok) = clients.await.unwrap();
+        assert!(forged.starts_with("HTTP/1.1 400"));
+        assert!(favicon.starts_with("HTTP/1.1 404"));
+        assert!(ok.starts_with("HTTP/1.1 200"));
     }
 }

@@ -6,9 +6,11 @@ import {
   getChatGptPlanStatus,
   openChatGptManageUsage,
   refreshChatGptPlanModels,
+  resetChatGptRegistration,
   signOutChatGpt,
   startChatGptSignIn,
   type ChatGptPlanStatus,
+  type ChatGptSignOutResult,
 } from '../services/chatgptPlanService';
 import type { ChatGptPlanModelInfo } from '../services/providers/chatgptPlan';
 
@@ -29,6 +31,9 @@ export const ChatGptPlanPanel: React.FC<ChatGptPlanPanelProps> = ({ onModelsChan
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  // ログアウトは失効の確認に時間がかかることがある。二重に押すと失効失敗のお知らせが上書きされるため止める
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
   const cancelSignInRef = useRef<(() => void) | null>(null);
 
@@ -49,7 +54,12 @@ export const ChatGptPlanPanel: React.FC<ChatGptPlanPanelProps> = ({ onModelsChan
     let active = true;
     getChatGptPlanStatus()
       .then((s) => { if (active) setStatus(s); })
-      .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : String(e)); });
+      .catch((e: unknown) => {
+        if (!active) return;
+        setError(e instanceof Error ? e.message : String(e));
+        // 状態が分からないままだとログインボタンが押せなくなるため、未ログインとして扱う
+        setStatus({ signedIn: false });
+      });
     return () => {
       active = false;
       // 設定画面を閉じたら、ブラウザでのログイン待ちも打ち切る
@@ -59,6 +69,7 @@ export const ChatGptPlanPanel: React.FC<ChatGptPlanPanelProps> = ({ onModelsChan
 
   const handleSignIn = async () => {
     setError('');
+    setNotice('');
     setIsSigningIn(true);
     const { result, cancel } = startChatGptSignIn();
     cancelSignInRef.current = cancel;
@@ -75,13 +86,39 @@ export const ChatGptPlanPanel: React.FC<ChatGptPlanPanelProps> = ({ onModelsChan
     }
   };
 
+  /** 失効を確認できなかったときは、その旨を伝える（公式の指定） */
+  const reportSignOut = (result: ChatGptSignOutResult, done: string) => {
+    setNotice(result.revoked
+      ? done
+      : `${done}ただし通信の問題で、OpenAI 側でログイン情報を無効にできたか確認できませんでした。気になる場合は ChatGPT の設定からこのアプリの接続を解除してください。`);
+  };
+
   const handleSignOut = async () => {
     setError('');
+    setNotice('');
+    setIsSigningOut(true);
     try {
-      await signOutChatGpt();
+      reportSignOut(await signOutChatGpt(), 'ログアウトしました。');
       setStatus({ signedIn: false });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
+
+  // ブラウザでエラーが出てアプリに戻らない（端末の登録が取り消されている）ときの抜け道
+  const handleResetRegistration = async () => {
+    setError('');
+    setNotice('');
+    setIsSigningOut(true);
+    try {
+      reportSignOut(await resetChatGptRegistration(), '端末の登録をリセットしました。もう一度ログインしてください。');
+      setStatus({ signedIn: false });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setIsSigningOut(false);
     }
   };
 
@@ -100,10 +137,11 @@ export const ChatGptPlanPanel: React.FC<ChatGptPlanPanelProps> = ({ onModelsChan
             <button
               type="button"
               onClick={() => { void handleSignOut(); }}
-              className="inline-flex items-center px-3 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 font-['Noto_Sans_JP']"
+              disabled={isSigningOut}
+              className="inline-flex items-center px-3 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 font-['Noto_Sans_JP']"
             >
               <LogOut className="h-3.5 w-3.5 mr-1" />
-              ログアウト
+              {isSigningOut ? 'ログアウト中…' : 'ログアウト'}
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-900/20">
@@ -146,7 +184,7 @@ export const ChatGptPlanPanel: React.FC<ChatGptPlanPanelProps> = ({ onModelsChan
             <button
               type="button"
               onClick={() => { void handleSignIn(); }}
-              disabled={isSigningIn || status === null}
+              disabled={isSigningIn || isSigningOut || status === null}
               className="inline-flex items-center justify-center gap-3 h-[45px] w-[242px] max-w-full px-5 rounded-xl bg-black text-white dark:bg-white dark:text-black text-[15px] font-medium leading-[18px] font-sans disabled:opacity-50"
             >
               <ChatGptLogo className="shrink-0" />
@@ -165,7 +203,24 @@ export const ChatGptPlanPanel: React.FC<ChatGptPlanPanelProps> = ({ onModelsChan
               </>
             )}
           </div>
+          {!isSigningIn && status !== null && (
+            <p className="text-xs text-gray-500 dark:text-gray-400 font-['Noto_Sans_JP']">
+              ログインしてもアプリに戻らない場合は{' '}
+              <button
+                type="button"
+                onClick={() => { void handleResetRegistration(); }}
+                disabled={isSigningOut}
+                className="text-purple-600 dark:text-purple-300 hover:underline disabled:opacity-50"
+              >
+                端末の登録をリセット
+              </button>
+              {' '}してから、もう一度ログインしてください。
+            </p>
+          )}
         </>
+      )}
+      {notice && (
+        <p className="text-sm text-gray-700 dark:text-gray-300 font-['Noto_Sans_JP']" role="status">{notice}</p>
       )}
       {error && (
         <p className="text-sm text-red-600 dark:text-red-400 font-['Noto_Sans_JP']" role="alert">{error}</p>
