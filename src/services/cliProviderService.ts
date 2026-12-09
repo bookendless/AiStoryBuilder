@@ -128,7 +128,11 @@ export async function callClaudeCli(
   const usage = obj(result?.usage);
   const unified = obj(rateLimit?.unifiedWindows);
   const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
-  const inputTokens = num(usage.input_tokens);
+  // input_tokens はキャッシュに載らなかった分だけ。キャッシュの作成・読み込み分も入力として数える
+  const inputParts = [usage.input_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens]
+    .map(num)
+    .filter((v): v is number => v !== undefined);
+  const inputTokens = inputParts.length > 0 ? inputParts.reduce((a, b) => a + b, 0) : undefined;
   const outputTokens = num(usage.output_tokens);
 
   let error = invokeError;

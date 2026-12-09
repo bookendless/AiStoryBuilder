@@ -36,7 +36,8 @@ const options = { systemPrompt: 'あなたは作家です', maxOutputTokens: 400
 const delta = (text: string) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
 const result = (extra: Record<string, unknown> = {}) => JSON.stringify({
   type: 'result', subtype: 'success', is_error: false, result: '', stop_reason: 'end_turn',
-  usage: { input_tokens: 2200, output_tokens: 300, output_tokens_details: { thinking_tokens: 100 } },
+  // 実際の CLI はキャッシュ分を input_tokens に含めず別の項目で返す（合計 2200）
+  usage: { input_tokens: 200, cache_creation_input_tokens: 1500, cache_read_input_tokens: 500, output_tokens: 300, output_tokens_details: { thinking_tokens: 100 } },
   total_cost_usd: 0.01, ...extra,
 });
 const rateLimit = JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: { five_hour: { utilization: 0.08 }, seven_day: { utilization: 0.32 } } } });
