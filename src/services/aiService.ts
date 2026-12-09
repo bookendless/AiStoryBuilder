@@ -1,7 +1,7 @@
 import { AIRequest, AIResponse, AISettings, OpenAIRequestBody, OpenAIResponse, OpenAIErrorResponse, ClaudeRequestBody, ClaudeResponse, ClaudeErrorResponse, GeminiRequestBody, GeminiResponse, GeminiErrorResponse, GeminiPromptFeedback, GeminiSafetyRating, LocalLLMRequestBody, LocalLLMResponse, LocalLLMErrorResponse } from '../types/ai';
 import { AIStreamDecoder, responseMetadata, getAIResponseIssue } from './aiResponseMetadata';
 import { EvaluationRequest, EvaluationResult } from '../types/evaluation';
-import { retryApiCall, getUserFriendlyErrorMessage } from '../utils/apiUtils';
+import { retryApiCall, getUserFriendlyErrorMessage, isRetryableAIError } from '../utils/apiUtils';
 import { parseAIResponse, validateResponse } from '../utils/aiResponseParser';
 import { decryptApiKeyAsync, sanitizeInputForPrompt, sanitizeInputForPromptWithMeta, DEFAULT_PROMPT_MAX_LENGTH, isAllowedLocalEndpoint } from '../utils/securityUtils';
 import { httpService } from './httpService';
@@ -1627,18 +1627,9 @@ class AIService {
             maxDelay: isLocalProvider ? 15000 : 10000,
             backoffMultiplier: 2
           },
+          signal: request.signal,
           // ストリーミングの場合は再試行しない（複雑になるため）
-          shouldRetry: (error: unknown) => {
-            if (request.onStream) return false;
-            if (!(error instanceof Error)) return false;
-            return (
-              error.message.includes('timeout') ||
-              error.message.includes('network') ||
-              error.message.includes('rate limit') ||
-              error.message.includes('500') ||
-              error.message.includes('503')
-            );
-          },
+          shouldRetry: (error: unknown) => !request.onStream && isRetryableAIError(error),
           onRetry: (attempt, error) => {
             console.warn(`AI API呼び出し失敗 (試行 ${attempt}):`, error);
           },
