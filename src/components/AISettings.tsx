@@ -13,6 +13,8 @@ import { modelSupportsTemperature } from '../utils/modelCapabilities';
 import { aiService } from '../services/aiService';
 import { ChatGptPlanPanel } from './ChatGptPlanPanel';
 import type { ChatGptPlanModelInfo } from '../services/providers/chatgptPlan';
+import { GeminiCliPanel } from './GeminiCliPanel';
+import { GEMINI_CLI_DEFAULT_MODEL, type GeminiCliModelInfo } from '../services/providers/geminiCli';
 
 // 保存済みの鍵が復号できないとき（鍵導出の種が変わった場合など）に表示する。
 // このとき入力欄は空のままにする。暗号文を入れると外部APIへそのまま送信されてしまう。
@@ -90,6 +92,13 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
     setFormData((prev) => (prev.provider !== 'chatgpt-plan' || models.length === 0 || models.some((m) => m.slug === prev.model)
       ? prev
       : { ...prev, model: models[0].slug }));
+  }, []);
+  const handleGeminiCliModelsChanged = useCallback((models: GeminiCliModelInfo[]) => {
+    setChatGptModelsVersion((v) => v + 1);
+    // 選択中のモデルが一覧から消えた場合は、agy の既定（auto）に戻す
+    setFormData((prev) => (prev.provider !== 'gemini-cli' || prev.model === GEMINI_CLI_DEFAULT_MODEL || models.some((m) => m.slug === prev.model)
+      ? prev
+      : { ...prev, model: GEMINI_CLI_DEFAULT_MODEL }));
   }, []);
   const [activeTab, setActiveTab] = useState<'model' | 'system'>('model');
 
@@ -440,6 +449,9 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
           )}
           {selectedProvider?.subscription === 'chatgpt' && (
             <ChatGptPlanPanel onModelsChanged={handleChatGptModelsChanged} />
+          )}
+          {selectedProvider?.id === 'gemini-cli' && (
+            <GeminiCliPanel onModelsChanged={handleGeminiCliModelsChanged} />
           )}
         </div>
 

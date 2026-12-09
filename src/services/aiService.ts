@@ -15,7 +15,7 @@ import { parseJsonLoose } from '../utils/jsonExtract';
 import { normalizeWeaknessDetails } from './evaluation/normalizeWeaknessDetails';
 import { modelSupportsTemperature, isOpenAIReasoningModel } from '../utils/modelCapabilities';
 import { resolveMaxOutputTokens, providerRequiresApiKey, isSubscriptionProvider } from './providers';
-import { callClaudeCli } from './cliProviderService';
+import { callClaudeCli, callGeminiCli } from './cliProviderService';
 import { callChatGptPlan } from './chatgptPlanService';
 
 
@@ -1602,6 +1602,10 @@ class AIService {
               return callClaudeCli({ ...request, prompt: sanitizedPrompt, settings }, {
                 systemPrompt: request.systemPrompt || SYSTEM_PROMPT,
                 maxOutputTokens: resolveMaxOutputTokens(settings),
+              });
+            case 'gemini-cli':
+              return callGeminiCli({ ...request, prompt: sanitizedPrompt, settings }, {
+                systemPrompt: request.systemPrompt || SYSTEM_PROMPT,
               });
             case 'chatgpt-plan':
               return callChatGptPlan({ ...request, prompt: sanitizedPrompt, settings }, {

@@ -25,6 +25,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             cli_provider::cli_generate,
             cli_provider::cli_cancel,
+            cli_provider::cli_aux,
             chatgpt_plan::chatgpt_sign_in,
             chatgpt_plan::chatgpt_status,
             chatgpt_plan::chatgpt_sign_out,

@@ -5,6 +5,7 @@ import { grokProvider } from './grok';
 import { localProvider } from './local';
 import { claudeCliProvider } from './claudeCli';
 import { chatgptPlanProvider } from './chatgptPlan';
+import { geminiCliProvider } from './geminiCli';
 import { isTauriEnvironment } from '../../utils/platformUtils';
 import { AIModel, AIProvider, AISettings } from '../../types/ai';
 
@@ -17,6 +18,7 @@ export const AI_PROVIDERS: AIProvider[] = [
   localProvider,
   claudeCliProvider,
   chatgptPlanProvider,
+  geminiCliProvider,
 ];
 
 /**

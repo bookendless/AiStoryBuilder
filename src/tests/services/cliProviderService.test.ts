@@ -24,7 +24,7 @@ vi.mock('@tauri-apps/api/core', () => {
   return { Channel, invoke };
 });
 
-import { callClaudeCli } from '../../services/cliProviderService';
+import { callClaudeCli, callGeminiCli, parseAgyModels, describeAgyError } from '../../services/cliProviderService';
 import { getSubscriptionCallLog } from '../../services/subscriptionCallLog';
 
 const settings = { provider: 'claude-cli', model: 'claude-sonnet-5', temperature: 0.7, maxTokens: 4000 };
@@ -133,5 +133,100 @@ describe('callClaudeCli', () => {
       purpose: 'prose', inputTokens: 2200, outputTokens: 300, thinkingTokens: 100,
       costUsd: 0.01, fiveHourUtilization: 0.08, sevenDayUtilization: 0.32, ok: true,
     });
+  });
+});
+
+describe('callGeminiCli（Antigravity CLI）', () => {
+  const geminiSettings = { provider: 'gemini-cli', model: 'auto', temperature: 0.7, maxTokens: 4000 };
+  const request = (overrides: Partial<AIRequest> = {}): AIRequest => ({
+    prompt: '本文を書いて', type: 'draft', settings: geminiSettings, ...overrides,
+  });
+  const step = (text_delta: string, step_type = 'agent_response') =>
+    JSON.stringify({ type: 'step_update', step_update: { step_index: 1, state: 'ACTIVE', step_type, text_delta } });
+  const agyResult = (extra: Record<string, unknown> = {}) => JSON.stringify({
+    type: 'result',
+    result: { status: 'SUCCESS', response: 'こんにちは。世界', usage: { input_tokens: 1200, output_tokens: 80, thinking_tokens: 20 }, ...extra },
+  });
+
+  beforeEach(() => {
+    mockState.lines = [];
+    mockState.exit = { exitCode: 0, stderr: '' };
+    mockState.reject = undefined;
+    mockState.calls = [];
+  });
+
+  it('agy を指定して起動し、本文を流しながら確定した本文を返す', async () => {
+    mockState.lines = [
+      JSON.stringify({ type: 'init', init: { cwd: '/tmp' } }),
+      step('こんにちは。'),
+      step('{"path":"x"}', 'tool'),
+      step('世界'),
+      agyResult(),
+    ];
+    const chunks: string[] = [];
+    const res = await callGeminiCli(request({ onStream: (t) => chunks.push(t) }), { systemPrompt: 'あなたは作家です' });
+
+    expect(res.error).toBeUndefined();
+    expect(res.content).toBe('こんにちは。世界');
+    expect(chunks).toEqual(['こんにちは。', '世界']);
+    expect(res.finishReason).toBe('stop');
+    expect(res.usage).toEqual({ promptTokens: 1200, completionTokens: 80, totalTokens: 1280 });
+    const args = mockState.calls[0].args.args as Record<string, unknown>;
+    expect(args.cli).toBe('agy');
+    expect(args.model).toBe('auto');
+    expect(args.systemPrompt).toBe('あなたは作家です');
+  });
+
+  it('平らな形のイベントも読む', async () => {
+    mockState.lines = [
+      JSON.stringify({ type: 'step_update', step_type: 'agent_response', text_delta: '本文' }),
+      JSON.stringify({ type: 'result', status: 'SUCCESS', response: '' }),
+    ];
+    const res = await callGeminiCli(request(), { systemPrompt: '' });
+    expect(res.error).toBeUndefined();
+    expect(res.content).toBe('本文');
+  });
+
+  it('失敗した result はログインや利用枠の案内に言い換える', async () => {
+    mockState.lines = [agyResult({ status: 'ERROR', response: '', error: { type: 'auth', message: 'authentication required' } })];
+    const res = await callGeminiCli(request(), { systemPrompt: '' });
+    expect(res.error).toContain('ログインしていません');
+  });
+
+  it('result が無ければ stderr から理由を伝える', async () => {
+    mockState.exit = { exitCode: 1, stderr: 'RESOURCE_EXHAUSTED: quota exceeded' };
+    const res = await callGeminiCli(request(), { systemPrompt: '' });
+    expect(res.error).toContain('利用枠の上限');
+  });
+
+  it('画像・音声の入力は CLI を起動せずに断る', async () => {
+    const res = await callGeminiCli(request({ image: 'data:image/png;base64,xx' } as Partial<AIRequest>), { systemPrompt: '' });
+    expect(res.error).toContain('画像・音声');
+    expect(mockState.calls).toHaveLength(0);
+  });
+});
+
+describe('parseAgyModels', () => {
+  it('JSON の配列を読む', () => {
+    expect(parseAgyModels(JSON.stringify([{ slug: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash' }, 'gemini-3.1-pro']))).toEqual([
+      { slug: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash' },
+      { slug: 'gemini-3.1-pro', displayName: 'gemini-3.1-pro' },
+    ]);
+  });
+
+  it('表形式の出力から見出しを除いて読む', () => {
+    const out = 'Available models:\n  * gemini-3.8-flash   Gemini 3.8 Flash (default)\n  - claude-sonnet-5 - Claude Sonnet 5\n\nNAME  DESCRIPTION\n';
+    expect(parseAgyModels(out).map((m) => m.slug)).toEqual(['gemini-3.8-flash', 'claude-sonnet-5']);
+    expect(parseAgyModels(out)[1].displayName).toBe('Claude Sonnet 5');
+  });
+
+  it('オプションのように読める名前は拾わない', () => {
+    expect(parseAgyModels('--dangerously-skip-permissions\n12345')).toEqual([]);
+  });
+});
+
+describe('describeAgyError', () => {
+  it('分類できない失敗はそのまま伝える', () => {
+    expect(describeAgyError('unknown model: x')).toBe('Antigravity CLI エラー: unknown model: x');
   });
 });

@@ -1,7 +1,15 @@
-//! サブスクリプション枠で動く AI CLI（現状は Claude Code のみ）をヘッドレス実行する。
+//! サブスクリプション枠で動く AI CLI（Claude Code と Antigravity CLI）をヘッドレス実行する。
 //!
 //! 利用者が自分でインストール・ログインした CLI 本体を、そのまま子プロセスとして起動する。
-//! アプリは認証情報に一切触れない（Anthropic の利用規約上、トークンの収集・中継は禁止）。
+//! アプリは認証情報に一切触れない（Anthropic・Google とも、トークンを公式の CLI の外で使うことを禁止している）。
+//!
+//! Antigravity CLI（agy）について:
+//! - Google の Antigravity 追加利用規約の第6条は、改変しない CLI をヘッドレスで使うこと、
+//!   他のツールから呼び出すことを認めている。OAuth トークンの流用、CLI の改変、
+//!   複数人での利用枠の共有は禁止。アプリは agy を改変せず、そのまま起動するだけにする。
+//! - システムプロンプトを渡す手段が無いため、ユーザーメッセージの先頭に入れる。
+//! - プロンプトは `--input-format stream-json` で stdin から1行の user イベントとして渡す
+//!   （公式に文書化された stdin の渡し方。コマンドライン長の上限も避けられる）。
 //!
 //! 設計上の要点:
 //! - シェルを介さず引数配列で起動し、プロンプトは stdin、システムプロンプトは一時ファイルで渡す。
@@ -39,9 +47,43 @@ pub struct CliGenerateArgs {
     system_prompt: String,
     prompt: String,
     timeout_ms: u64,
-    /// 出力トークン上限。Claude Code は環境変数 CLAUDE_CODE_MAX_OUTPUT_TOKENS で受け取る
+    /// 出力トークン上限。Claude Code は環境変数 CLAUDE_CODE_MAX_OUTPUT_TOKENS で受け取る。agy には指定手段が無い
     max_output_tokens: Option<u32>,
 }
+
+/// 起動を許す CLI。フロントから来た名前はこの列挙に変換できたものだけを使う
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Cli {
+    Claude,
+    Agy,
+}
+
+impl Cli {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "claude" => Some(Cli::Claude),
+            "agy" => Some(Cli::Agy),
+            _ => None,
+        }
+    }
+
+    fn program(self) -> &'static str {
+        match self {
+            Cli::Claude => "claude",
+            Cli::Agy => "agy",
+        }
+    }
+
+    fn not_found_message(self) -> &'static str {
+        match self {
+            Cli::Claude => CLAUDE_NOT_FOUND,
+            Cli::Agy => AGY_NOT_FOUND,
+        }
+    }
+}
+
+/// agy でモデルを指定しない（agy 側の既定のモデルを使う）ときのモデル名
+const AGY_DEFAULT_MODEL: &str = "auto";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,9 +140,9 @@ fn is_safe_model(model: &str) -> bool {
 
 /// 公式インストーラー（ネイティブ版）の既定の置き場所。
 /// インストール直後は、起動中のアプリが持つ PATH に反映されていないため、ここも探す
-fn native_install_path() -> Option<PathBuf> {
+fn native_install_path(cli: Cli) -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
-    let exe = if cfg!(windows) { "claude.exe" } else { "claude" };
+    let exe = if cfg!(windows) { format!("{}.exe", cli.program()) } else { cli.program().to_string() };
     let path = PathBuf::from(home).join(".local").join("bin").join(exe);
     path.is_file().then_some(path)
 }
@@ -136,6 +178,46 @@ fn build_claude_command(program: impl Into<OsString>, args: &CliGenerateArgs, di
     cmd
 }
 
+/// agy の起動引数。プロンプトは stdin の stream-json で渡すため、`-p` の値は使われない（公式: stream 入力では -p の内容は捨てられる）
+fn build_agy_command(program: impl Into<OsString>, model: &str, dir: &Path) -> Command {
+    let mut cmd = Command::new(program.into());
+    cmd.args([
+        "-p",
+        "stdin",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--disable-slash-commands",
+        // 小説の生成にファイル操作やコマンド実行は要らない。万一ツールを使おうとしても端末の外へ出さない
+        "--sandbox",
+    ]);
+    if model != AGY_DEFAULT_MODEL {
+        cmd.args(["--model", model]);
+    }
+    cmd.current_dir(dir);
+    // API キーや ADC が環境にあると、サブスク枠ではなく従量課金の経路で動くことがある
+    cmd.env_remove("GEMINI_API_KEY");
+    cmd.env_remove("GOOGLE_API_KEY");
+    cmd.env_remove("AGY_ADC_AUTH");
+    cmd
+}
+
+/// agy の stdin へ送る1行。システムプロンプトを渡す手段が無いため、指示として本文の前に置く
+fn agy_input(system_prompt: &str, prompt: &str) -> Vec<u8> {
+    let content = if system_prompt.trim().is_empty() {
+        prompt.to_string()
+    } else {
+        format!("<instructions>\n{system_prompt}\n</instructions>\n\n{prompt}")
+    };
+    let event = serde_json::json!({ "event": "user", "message": { "content": content } });
+    let mut line = event.to_string().into_bytes();
+    line.push(b'\n');
+    line
+}
+
+const AGY_NOT_FOUND: &str = "agy コマンドが見つかりません。Antigravity CLI を公式の手順でインストールし、ターミナルで agy を実行して Google アカウントでログインしてください。インストール直後の場合は、このアプリを再起動してください";
+
 const CLAUDE_NOT_FOUND: &str = "claude コマンドが見つかりません。Claude Code を公式インストーラー（ネイティブ版）でインストールし、ターミナルで claude を実行してログインしてください。npm でインストールした Claude Code には対応していません。インストール直後の場合は、このアプリを再起動してください";
 
 #[tauri::command]
@@ -147,16 +229,16 @@ pub async fn cli_generate(
     if !is_safe_request_id(&args.request_id) {
         return Err("不正なリクエストIDです".into());
     }
-    if args.cli != "claude" {
+    let Some(cli) = Cli::parse(&args.cli) else {
         return Err(format!("未対応のCLIです: {}", args.cli));
-    }
+    };
     if !is_safe_model(&args.model) {
         return Err(format!("不正なモデル名です: {}", args.model));
     }
 
     // 中断口はファイルの書き出しより先に登録し、その間に届いた中断も拾えるようにする
     let cancel_rx = state.0.register(&args.request_id);
-    let result = generate(&args, cancel_rx, |line| {
+    let result = generate(cli, &args, cancel_rx, |line| {
         // フロント側が閉じていても子プロセスは最後まで読み切って正常終了させるため、送信失敗は無視する
         let _ = on_event.send(line);
     })
@@ -166,11 +248,28 @@ pub async fn cli_generate(
 }
 
 async fn generate(
+    cli: Cli,
     args: &CliGenerateArgs,
     mut cancel_rx: oneshot::Receiver<()>,
     mut on_line: impl FnMut(String),
 ) -> Result<CliExit, String> {
     let dir = work_dir()?;
+    if cli == Cli::Agy {
+        let input = agy_input(&args.system_prompt, &args.prompt);
+        let mut cmd = build_agy_command(cli.program(), &args.model, &dir);
+        let mut result = run_child(&mut cmd, &input, args.timeout_ms, &mut cancel_rx, &mut on_line).await;
+        if matches!(result, Err(RunError::NotFound)) {
+            if let Some(path) = native_install_path(cli) {
+                let mut cmd = build_agy_command(path, &args.model, &dir);
+                result = run_child(&mut cmd, &input, args.timeout_ms, &mut cancel_rx, &mut on_line).await;
+            }
+        }
+        return result.map_err(|e| match e {
+            RunError::NotFound => cli.not_found_message().to_string(),
+            RunError::Failed(message) => message,
+        });
+    }
+
     let system_prompt_file = dir.join(format!("{}.system.txt", args.request_id));
     std::fs::write(&system_prompt_file, &args.system_prompt)
         .map_err(|e| format!("システムプロンプトを書き出せません: {e}"))?;
@@ -179,7 +278,7 @@ async fn generate(
     let mut cmd = build_claude_command("claude", args, &dir, &system_prompt_file);
     let mut result = run_child(&mut cmd, input, args.timeout_ms, &mut cancel_rx, &mut on_line).await;
     if matches!(result, Err(RunError::NotFound)) {
-        if let Some(path) = native_install_path() {
+        if let Some(path) = native_install_path(cli) {
             let mut cmd = build_claude_command(path, args, &dir, &system_prompt_file);
             result = run_child(&mut cmd, input, args.timeout_ms, &mut cancel_rx, &mut on_line).await;
         }
@@ -187,7 +286,7 @@ async fn generate(
 
     let _ = std::fs::remove_file(&system_prompt_file);
     result.map_err(|e| match e {
-        RunError::NotFound => CLAUDE_NOT_FOUND.to_string(),
+        RunError::NotFound => cli.not_found_message().to_string(),
         RunError::Failed(message) => message,
     })
 }
@@ -243,7 +342,7 @@ async fn run_child(
         if e.kind() == std::io::ErrorKind::NotFound {
             RunError::NotFound
         } else {
-            RunError::Failed(format!("claude を起動できません: {e}"))
+            RunError::Failed(format!("CLI を起動できません: {e}"))
         }
     })?;
 
@@ -338,6 +437,54 @@ async fn run_child(
     Ok(CliExit { exit_code: status.code(), stderr })
 }
 
+/// 補助コマンド（モデル一覧・利用状況）の待ち時間の上限
+const AUX_TIMEOUT_MS: u64 = 30_000;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliAuxOutput {
+    stdout: String,
+    exit_code: Option<i32>,
+    stderr: String,
+}
+
+/// agy の補助コマンドを実行して標準出力をそのまま返す。解釈はフロント側で行う。
+/// kind は "models"（agy models）か "usage"（agy usage --json）だけを受け付ける
+#[tauri::command]
+pub async fn cli_aux(cli: String, kind: String) -> Result<CliAuxOutput, String> {
+    if Cli::parse(&cli) != Some(Cli::Agy) {
+        return Err(format!("未対応のCLIです: {cli}"));
+    }
+    let sub: &[&str] = match kind.as_str() {
+        "models" => &["models"],
+        "usage" => &["usage", "--json"],
+        _ => return Err(format!("未対応の操作です: {kind}")),
+    };
+    let dir = work_dir()?;
+    let build = |program: OsString| {
+        let mut cmd = Command::new(program);
+        cmd.args(sub).current_dir(&dir);
+        cmd
+    };
+    let run = |mut cmd: Command| async move {
+        let (_tx, mut rx) = oneshot::channel();
+        let mut lines = Vec::new();
+        let result = run_child(&mut cmd, b"", AUX_TIMEOUT_MS, &mut rx, &mut |l| lines.push(l)).await;
+        result.map(|exit| (exit, lines))
+    };
+    let mut result = run(build(Cli::Agy.program().into())).await;
+    if matches!(result, Err(RunError::NotFound)) {
+        if let Some(path) = native_install_path(Cli::Agy) {
+            result = run(build(path.into())).await;
+        }
+    }
+    match result {
+        Ok((exit, lines)) => Ok(CliAuxOutput { stdout: lines.join("\n"), exit_code: exit.exit_code, stderr: exit.stderr }),
+        Err(RunError::NotFound) => Err(AGY_NOT_FOUND.to_string()),
+        Err(RunError::Failed(message)) => Err(message),
+    }
+}
+
 #[tauri::command]
 pub fn cli_cancel(state: State<'_, CliProcesses>, request_id: String) {
     state.0.cancel(&request_id);
@@ -365,6 +512,42 @@ mod tests {
         assert!(!is_safe_model("a&b"));
         assert!(!is_safe_model("a b"));
         assert!(!is_safe_model("a\"b"));
+    }
+
+    #[test]
+    fn only_known_clis_are_accepted() {
+        assert_eq!(Cli::parse("claude"), Some(Cli::Claude));
+        assert_eq!(Cli::parse("agy"), Some(Cli::Agy));
+        assert_eq!(Cli::parse("sh"), None);
+        assert_eq!(Cli::parse("agy "), None);
+    }
+
+    #[test]
+    fn agy_input_is_one_json_line_with_instructions_first() {
+        let line = agy_input("あなたは作家です", "続きを書いて\n\"引用\"");
+        assert_eq!(line.last(), Some(&b'\n'));
+        let text = std::str::from_utf8(&line[..line.len() - 1]).unwrap();
+        assert!(!text.contains('\n'), "1行に収まっていない: {text}");
+        let value: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(value["event"], "user");
+        let content = value["message"]["content"].as_str().unwrap();
+        assert!(content.starts_with("<instructions>\nあなたは作家です\n</instructions>"));
+        assert!(content.ends_with("続きを書いて\n\"引用\""));
+        // システムプロンプトが空なら本文だけを送る
+        let plain = agy_input("  ", "本文");
+        let value: serde_json::Value = serde_json::from_slice(&plain[..plain.len() - 1]).unwrap();
+        assert_eq!(value["message"]["content"], "本文");
+    }
+
+    #[test]
+    fn agy_command_omits_model_for_default_and_passes_it_otherwise() {
+        let dir = std::env::temp_dir();
+        let args_of = |cmd: &Command| cmd.as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let default = args_of(&build_agy_command("agy", AGY_DEFAULT_MODEL, &dir));
+        assert!(!default.contains(&"--model".to_string()));
+        assert!(default.windows(2).any(|w| w == ["--input-format", "stream-json"]));
+        let chosen = args_of(&build_agy_command("agy", "gemini-3.8-flash", &dir));
+        assert!(chosen.windows(2).any(|w| w == ["--model", "gemini-3.8-flash"]));
     }
 
     /// OS 標準のシェルでスクリプトを動かすコマンド（CLI の代役）
@@ -459,7 +642,7 @@ mod tests {
         };
         let (_tx, rx) = oneshot::channel();
         let mut lines = Vec::new();
-        let exit = generate(&args, rx, |l| lines.push(l)).await.expect("起動に失敗");
+        let exit = generate(Cli::Claude, &args, rx, |l| lines.push(l)).await.expect("起動に失敗");
 
         let result = lines
             .iter()

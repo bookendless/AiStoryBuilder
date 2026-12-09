@@ -122,7 +122,7 @@ describe('resolveMaxOutputTokens', () => {
 
 describe('プロバイダーの性質の判定', () => {
   it('サブスク枠は APIキー不要・画像音声の入力不可', () => {
-    for (const id of ['claude-cli', 'chatgpt-plan']) {
+    for (const id of ['claude-cli', 'chatgpt-plan', 'gemini-cli']) {
       expect(isSubscriptionProvider(id)).toBe(true);
       expect(providerRequiresApiKey(id)).toBe(false);
       expect(providerAcceptsMediaInput(id)).toBe(false);
