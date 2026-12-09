@@ -6,7 +6,7 @@ import { claudeProvider } from './claude';
 // 上限値は API 版の定義をそのまま流用する（同じモデルを CLI が呼ぶだけなので）。
 // 説明文だけ差し替えるのは、API 版の説明に従量課金の単価が書いてあり、
 // サブスク枠で動くこのプロバイダーでは誤解を招くため。
-const CLI_MODEL_IDS = ['claude-opus-5-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001', 'claude-fable-5-1'];
+const CLI_MODEL_IDS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-sonnet-5', 'claude-haiku-4-5-20251001', 'claude-fable-5-1'];
 
 const CLAUDE_CLI_MODELS: AIModel[] = CLI_MODEL_IDS.flatMap((id) => {
   const base = claudeProvider.models.find((m) => m.id === id);

@@ -1,6 +1,6 @@
 import { AIModel, AIProvider } from '../../types/ai';
 
-// OpenAIモデル定義（2026年9月27日時点の公式モデル一覧を反映）
+// OpenAIモデル定義（2026年12月9日時点の公式モデル一覧を反映）
 //
 // descriptionは利用者に見える文言なので、公式ドキュメントで裏の取れない数値・時期は書かないこと。
 // 公式のモデル個別ページにある日付は知識カットオフで、リリース日ではない。取り違えないこと。
@@ -9,13 +9,56 @@ import { AIModel, AIProvider } from '../../types/ai';
 // AIModel[] の注釈は、旧フィールド名 maxTokens の残存をコンパイルエラーにするため。
 // 出力上限を超える max_tokens / max_completion_tokens は OpenAI API では 400 になる。
 const OPENAI_MODELS: AIModel[] = [
-  // --- GPT-6 Series (Current Generation) ---
+  // --- GPT-6.2 / 6.1 Series (Current Generation) ---
   // 先頭はプロバイダー切替時の既定モデルになる（AISettings が models[0] を選ぶ）。
-  // Astra は高価で、管理者の有効化がないと呼べない組織もあるため先頭に置かない
+  // Astra は高価なため先頭に置かず、GPT-6 Sol と同価格の GPT-6.2 Sol を既定にする。
+  // GPT-6.2 系は reasoning effort に none を指定できない（このアプリは effort を送らないので影響なし）
+  {
+    id: 'gpt-6.2-sol',
+    name: 'GPT-6.2 Sol',
+    description: '最新世代の主力モデル。複雑な作業を低コストで。1.05Mトークンコンテキスト、最大128k出力（$2/$10）。',
+    contextWindow: 1050000,
+    maxOutputTokens: 128000,
+    capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
+    recommendedUse: '日常的な執筆・分析の主力、複雑な構成・エージェントタスク',
+    latencyClass: 'standard',
+  },
+  {
+    id: 'gpt-6.2-astra',
+    name: 'GPT-6.2 Astra',
+    description: '最新世代のOpenAI最上位モデル。最も難しい作業向け。1.05Mトークンコンテキスト、最大128k出力（$8/$40）。',
+    contextWindow: 1050000,
+    maxOutputTokens: 128000,
+    capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
+    recommendedUse: '最難関の長編構成・整合性検証、品質最優先の推敲',
+    latencyClass: 'standard',
+  },
+  {
+    id: 'gpt-6.1-terra',
+    name: 'GPT-6.1 Terra',
+    description: 'GPT-6.1 世代の中位モデル。性能と価格のバランス型。1.05Mトークンコンテキスト、最大128k出力（$1/$5）。',
+    contextWindow: 1050000,
+    maxOutputTokens: 128000,
+    capabilities: ['テキスト', 'ビジョン', 'コード', '高度推論'],
+    recommendedUse: '日常的な執筆、章ごとの草案生成をコストを抑えて',
+    latencyClass: 'standard',
+  },
+  {
+    id: 'gpt-6.1-sol',
+    name: 'GPT-6.1 Sol',
+    description: 'GPT-6.1 世代の主力モデル（最新は gpt-6.2-sol）。1.05Mトークンコンテキスト、最大128k出力（$2/$10）。',
+    contextWindow: 1050000,
+    maxOutputTokens: 128000,
+    capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
+    recommendedUse: '日常的な執筆・分析、複雑な構成',
+    latencyClass: 'standard',
+  },
+
+  // --- GPT-6 Series (2026年9月) ---
   {
     id: 'gpt-6-sol',
     name: 'GPT-6 Sol',
-    description: '2026年9月22日リリース。日常の重い作業向けの主力モデル。1.05Mトークンコンテキスト、最大128k出力（$2/$10）。',
+    description: '2026年9月22日リリース。GPT-6 世代の主力モデル（最新は gpt-6.2-sol）。1.05Mトークンコンテキスト、最大128k出力（$2/$10）。',
     contextWindow: 1050000,
     maxOutputTokens: 128000,
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
@@ -25,7 +68,7 @@ const OPENAI_MODELS: AIModel[] = [
   {
     id: 'gpt-6-astra',
     name: 'GPT-6 Astra',
-    description: '2026年9月登場のOpenAI最上位モデル。最も難しい長時間の作業向け。1.05Mトークンコンテキスト、最大128k出力（$10/$50）。組織の管理者による有効化が必要な場合あり。',
+    description: '2026年9月登場。GPT-6 世代の最上位モデル（最新は gpt-6.2-astra。6.2 の方が安価）。1.05Mトークンコンテキスト、最大128k出力（$10/$50）。組織の管理者による有効化が必要な場合あり。',
     contextWindow: 1050000,
     maxOutputTokens: 128000,
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
@@ -185,7 +228,7 @@ const OPENAI_MODELS: AIModel[] = [
 // OpenAIプロバイダー定義
 export const openaiProvider: AIProvider = {
   id: 'openai',
-  defaultModelId: 'gpt-6-sol',
+  defaultModelId: 'gpt-6.2-sol',
   name: 'OpenAI GPT',
   requiresApiKey: true,
   description: 'OpenAI Chat Completions API（このアプリでの送信経路）。gpt-6系（Astra/Sol/Luna）・gpt-5.6系（Sol/Terra/Luna）・gpt-5.4系・o3系・o4-miniを利用できます。',

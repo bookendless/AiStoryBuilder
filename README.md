@@ -28,7 +28,7 @@ Windowsのデスクトップ環境に加え、Androidでも動作するクロス
 ### 🎯 特徴
 
 - **マルチモーダル創作**: テキストだけでなく、画像や音声からインスピレーションを得て物語を構築（Cloud AI使用時）
-- **強力なAIモデル対応**: GPT-6, Claude Fable 5.1 / Opus 5.5 / Sonnet 5, Gemini 3.8 Flash, Grok 4.7 など、2026年最新の高性能モデルをサポート
+- **強力なAIモデル対応**: GPT-6.2, Claude Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5, Gemini 4 / 3.8 Flash, Grok 4.7 など、2026年最新の高性能モデルをサポート
 - **プライバシー重視**: 作品データはローカル（IndexedDB）に保存され、設定により完全オフライン（Ollama等）でも動作可能
 - **執筆特化UI**: 縦書き表示、集中力を高めるZenモード、ダークモードを完備
 - **豊富なツール群**: 相関図、年表、用語集、伏線管理など、長編執筆に必要なツールをサイドバーに集約
@@ -91,10 +91,10 @@ Windowsのデスクトップ環境に加え、Androidでも動作するクロス
 
 | プロバイダー | 推奨モデル | 特徴 |
 | --- | --- | --- |
-| **OpenAI** | **GPT-6 Astra / Sol / Luna（2026年9月登場の最新世代）**<br>**GPT-5.6 Sol / Terra / Luna / GPT-5.5 / 5.4 / 5.4 mini / 5.4 nano**<br>**o3 / o3-mini / o4-mini（推論特化・順次終了予定）** | 汎用性が高く、特に指示追従性能に優れています。<br>GPT-6/5.6/5.5/5.4は最大105万トークンのコンテキストと高度な推論・エージェント機能を備え、複雑な設定の整合性チェックや自動化ワークフローに最適です。 |
+| **OpenAI** | **GPT-6.2 Astra / Sol（最新世代）**<br>**GPT-6.1 Sol / Terra / GPT-6 Astra / Sol / Luna**<br>**GPT-5.6 Sol / Terra / Luna / GPT-5.5 / 5.4 / 5.4 mini / 5.4 nano**<br>**o3 / o3-mini / o4-mini（推論特化・順次終了予定）** | 汎用性が高く、特に指示追従性能に優れています。<br>GPT-6.2/6.1/6/5.6/5.5/5.4は最大105万トークンのコンテキストと高度な推論・エージェント機能を備え、複雑な設定の整合性チェックや自動化ワークフローに最適です。 |
 | **xAI (Grok)** | **Grok 4.7（最新・最高知能）**<br>**Grok 4.6 / 4.5**<br>**Grok 4.3（1Mコンテキスト）**<br>**Grok 4.20 Reasoning / Non-Reasoning** | 高速な推論が特徴。Grok 4.7は最高知能（500kコンテキスト）、Grok 4.3/4.20は最大100万トークンのコンテキストに対応。<br>長編プロット構築や深い分析に強力な威力を発揮します。 |
-| **Anthropic** | **Claude Fable 5.1（最上位）**<br>**Claude Opus 5.5 / Sonnet 5 / Haiku 4.5**<br>**Claude Fable 5 / Opus 5 / 4.8 / 4.7 / 4.6 / 4.5 / Sonnet 4.6 / 4.5（レガシー）** | 自然で文学的な日本語表現と、長文入力時の高い安定性を誇ります。<br>Fable 5.1・Opus 5.5・Sonnet 5は最大100万トークンのコンテキストに対応し、複雑な推論と長期エージェント機能が最高水準で、繊細な感情描写に定評があります。 |
-| **Google** | **Gemini 3.8 Flash（GA・最上位Flash）**<br>**Gemini 3.7 Flash / 3.6 Flash / 3.5 Flash / 3.5 Flash-Lite / 3.1 Flash-Lite**<br>**Gemini 3.1 Pro (Preview) / 3 Flash (Preview)**<br>**Gemini 2.5 Pro / Flash / Flash-Lite（過去の利用者のみ）** | マルチモーダル（画像・音声・動画・PDF）処理能力が最強。最大200万トークンの長大なコンテキストに対応。<br>大量の資料読み込みや、メディアミックス的な創作活動に適しています。 |
+| **Anthropic** | **Claude Fable 5.2（最上位）**<br>**Claude Opus 5.5 / Sonnet 5.5 / Haiku 5.5**<br>**Claude Fable 5.1 / Sonnet 5 / Haiku 4.5（1世代前）**<br>**Claude Fable 5 / Opus 5 / 4.8 / 4.7 / 4.6 / 4.5 / Sonnet 4.6 / 4.5（レガシー）** | 自然で文学的な日本語表現と、長文入力時の高い安定性を誇ります。<br>Fable 5.2・Opus 5.5・Sonnet 5.5・Haiku 5.5は最大100万トークンのコンテキストに対応し、複雑な推論と長期エージェント機能が最高水準で、繊細な感情描写に定評があります。 |
+| **Google** | **Gemini 3.8 Flash（既定・無料枠あり）**<br>**Gemini 4 Carbon / Neon / Hydrogen（2026年11月登場の最新世代）**<br>**Gemini 3.6 Flash / 3.5 Flash-Lite / 3.1 Flash-Lite**<br>**Gemini 3.1 Pro (Preview) / 3 Flash (Preview)**<br>**Gemini 3.7 Flash / 3.5 Flash（非推奨・転送）/ 2.5 Pro / Flash（転送）/ 2.5 Flash-Lite** | マルチモーダル（画像・音声・動画・PDF）処理能力が最強。最大200万トークンの長大なコンテキストに対応。<br>大量の資料読み込みや、メディアミックス的な創作活動に適しています。 |
 
 保存済みのモデル選択は更新時も維持します。Gemini 3.8 Flash は Gemini 内の既定で、アプリ全体のプロバイダー選択は環境変数と保存済み設定に従います。起動時とプロバイダー切替時の既定モデル、出力予算・思考の扱い、接続テストの範囲は [ユーザーガイド](USER_GUIDE.md#既定モデルと出力予算) を参照してください。
 
