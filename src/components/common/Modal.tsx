@@ -1,7 +1,16 @@
-import React, { useEffect, useRef, useCallback, useContext } from 'react';
+import React, { useEffect, useRef, useCallback, useContext, useState } from 'react';
 import { X } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { pushModalLayer, removeModalLayer, isTopModalLayer, ModalDepthContext } from '../../utils/modalStack';
+import {
+    ModalLayerContext,
+    createModalLayerToken,
+    openModalLayer,
+    closeModalLayer,
+    isTopModalLayer,
+    registerModalElement,
+    unregisterModalElement,
+    getFocusableElements,
+} from '../../utils/modalStack';
 
 interface ModalProps {
     isOpen: boolean;
@@ -35,8 +44,8 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
     const previousActiveElement = useRef<HTMLElement | null>(null);
     const hasInitialFocused = useRef(false);
     // 重なったモーダルのうち、いちばん手前のものだけがキー操作を処理する（utils/modalStack）
-    const layerRef = useRef<symbol | null>(null);
-    const depth = useContext(ModalDepthContext);
+    const [layer] = useState(createModalLayerToken);
+    const parentLayer = useContext(ModalLayerContext);
 
     // onCloseをrefで保持して、依存関係から除外
     const onCloseRef = useRef(onClose);
@@ -44,17 +53,9 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
         onCloseRef.current = onClose;
     }, [onClose]);
 
-    // フォーカス可能な要素を取得する関数
-    const getFocusableElements = (container: HTMLElement): HTMLElement[] => {
-        const selector = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-        return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
-            (el) => !el.hasAttribute('disabled') && !el.hasAttribute('aria-hidden')
-        );
-    };
-
     // キーボードイベントハンドラー（refを使用して安定した参照を維持）
     const handleKeyDown = useCallback((e: KeyboardEvent) => {
-        if (!modalRef.current || !isTopModalLayer(layerRef.current)) return;
+        if (!modalRef.current || !isTopModalLayer(layer)) return;
 
         // Escapeキーでモーダルを閉じる
         if (e.key === 'Escape') {
@@ -88,7 +89,7 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
                 }
             }
         }
-    }, [modalRef]);
+    }, [modalRef, layer]);
 
     // フォーカストラップの実装
     useEffect(() => {
@@ -99,7 +100,10 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
         }
 
         // モーダルが開いた時の処理
-        layerRef.current = pushModalLayer(depth);
+        openModalLayer(layer, parentLayer);
+        // useModalNavigation が同じ要素を扱うとき、層とキー操作をこの Modal に任せてもらう
+        const element = modalRef.current;
+        registerModalElement(element, layer);
         previousActiveElement.current = document.activeElement as HTMLElement;
         document.addEventListener('keydown', handleKeyDown);
         document.body.style.overflow = 'hidden';
@@ -123,15 +127,15 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
         return () => {
             document.removeEventListener('keydown', handleKeyDown);
             document.body.style.overflow = 'unset';
-            removeModalLayer(layerRef.current);
-            layerRef.current = null;
+            closeModalLayer(layer);
+            unregisterModalElement(element);
 
             // 前の要素にフォーカスを戻す
             if (previousActiveElement.current) {
                 previousActiveElement.current.focus();
             }
         };
-    }, [isOpen, handleKeyDown, modalRef, depth]);
+    }, [isOpen, handleKeyDown, modalRef, layer, parentLayer]);
 
     if (!isOpen) return null;
 
@@ -195,10 +199,10 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
 
                 {/* コンテンツ */}
                 <div className="p-4 sm:p-6 overflow-y-auto custom-scrollbar">
-                    {/* 中で開くモーダルは1段深い層として扱う（utils/modalStack） */}
-                    <ModalDepthContext.Provider value={depth + 1}>
+                    {/* 中で開くモーダルはこの Modal の子の層として扱う（utils/modalStack） */}
+                    <ModalLayerContext.Provider value={layer}>
                         {children}
-                    </ModalDepthContext.Provider>
+                    </ModalLayerContext.Provider>
                 </div>
             </div>
         </div>,
