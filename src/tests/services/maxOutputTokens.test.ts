@@ -6,6 +6,9 @@ import {
   getMaxOutputTokens,
   getDefaultModelId,
   resolveMaxOutputTokens,
+  providerRequiresApiKey,
+  isSubscriptionProvider,
+  providerAcceptsMediaInput,
 } from '../../services/providers';
 import { AISettings } from '../../types/ai';
 
@@ -79,6 +82,8 @@ describe('resolveMaxOutputTokens', () => {
   });
   it('keeps selection defaults independent of display order', () => {
     for (const provider of AI_PROVIDERS) {
+      // ChatGPT プランはログイン後に /v1/models から一覧を取得するため、固定の既定モデルを持たない
+      if (provider.subscription === 'chatgpt') continue;
       const expected = getDefaultModelId(provider.id);
       expect(provider.models.some(m => m.id === expected)).toBe(true);
       const original = provider.models;
@@ -112,5 +117,29 @@ describe('resolveMaxOutputTokens', () => {
     expect(resolveMaxOutputTokens(settingsFor('claude', 'claude-opus-5', -1))).toBe(DEFAULT_MAX_OUTPUT_TOKENS);
     // フォールバック値もモデルの上限を超えない
     expect(resolveMaxOutputTokens(settingsFor('local', 'local-model', NaN))).toBe(8192);
+  });
+});
+
+describe('プロバイダーの性質の判定', () => {
+  it('サブスク枠は APIキー不要・画像音声の入力不可', () => {
+    for (const id of ['claude-cli', 'chatgpt-plan', 'gemini-cli']) {
+      expect(isSubscriptionProvider(id)).toBe(true);
+      expect(providerRequiresApiKey(id)).toBe(false);
+      expect(providerAcceptsMediaInput(id)).toBe(false);
+    }
+  });
+
+  it('APIキーのプロバイダーとローカルLLMは画像音声の入力を受け付ける', () => {
+    for (const id of ['openai', 'claude', 'gemini', 'grok', 'local']) {
+      expect(isSubscriptionProvider(id)).toBe(false);
+      expect(providerAcceptsMediaInput(id)).toBe(true);
+    }
+    expect(providerRequiresApiKey('local')).toBe(false);
+    expect(providerRequiresApiKey('openai')).toBe(true);
+  });
+
+  it('未登録の ID は安全側（APIキーが必要）に倒す', () => {
+    expect(providerRequiresApiKey('unknown')).toBe(true);
+    expect(isSubscriptionProvider(undefined)).toBe(false);
   });
 });

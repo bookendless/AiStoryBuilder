@@ -42,7 +42,7 @@ it.each([['openai', 'gpt-6-sol'], ['claude', 'claude-opus-5-5'], ['gemini', 'gem
   expect(request.settings).toMatchObject({ provider, model, apiKey: 'new-entered-key', maxTokens: 4096, temperature: 0, recordAIUsageTally: false });
   expect(request.settings.apiKeys?.[provider]).toBe('new-entered-key'); expect(request.signal).toBeInstanceOf(AbortSignal);
 });
-it.each([['OpenAI', 'gpt-6-sol'], ['Google Gemini', 'gemini-3.8-flash'], ['xAI Grok', 'grok-4.7']])('changing provider %s selects its explicit default', async (name, model) => {
+it.each([['OpenAI', 'gpt-6.2-sol'], ['Google Gemini', 'gemini-3.8-flash'], ['xAI Grok', 'grok-4.7']])('changing provider %s selects its explicit default', async (name, model) => {
   await mount(); fireEvent.click(screen.getByRole('button', { name: new RegExp(name) }));
   await waitFor(() => expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe(model));
 });

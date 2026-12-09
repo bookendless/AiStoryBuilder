@@ -1,6 +1,16 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useContext, useState } from 'react';
 import { X } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import {
+    ModalLayerContext,
+    createModalLayerToken,
+    openModalLayer,
+    closeModalLayer,
+    isTopModalLayer,
+    registerModalElement,
+    unregisterModalElement,
+    getFocusableElements,
+} from '../../utils/modalStack';
 
 interface ModalProps {
     isOpen: boolean;
@@ -10,6 +20,12 @@ interface ModalProps {
     className?: string;
     size?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
     showCloseButton?: boolean;
+    /**
+     * 背景のクリックで閉じるか（既定は閉じる）。
+     * 利用者が別の窓（ブラウザなど）にいる間に開く案内では false にする。
+     * 戻ってきたときのクリックが背景に当たり、読む前に閉じてしまうため
+     */
+    closeOnBackdropClick?: boolean;
 }
 
 export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
@@ -20,12 +36,16 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
     className = '',
     size = 'md',
     showCloseButton = true,
+    closeOnBackdropClick = true,
 }, ref) => {
     const internalRef = useRef<HTMLDivElement>(null);
     // 外部からのrefと内部のrefを統合
     const modalRef = (ref as React.RefObject<HTMLDivElement>) || internalRef;
     const previousActiveElement = useRef<HTMLElement | null>(null);
     const hasInitialFocused = useRef(false);
+    // 重なったモーダルのうち、いちばん手前のものだけがキー操作を処理する（utils/modalStack）
+    const [layer] = useState(createModalLayerToken);
+    const parentLayer = useContext(ModalLayerContext);
 
     // onCloseをrefで保持して、依存関係から除外
     const onCloseRef = useRef(onClose);
@@ -33,17 +53,9 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
         onCloseRef.current = onClose;
     }, [onClose]);
 
-    // フォーカス可能な要素を取得する関数
-    const getFocusableElements = (container: HTMLElement): HTMLElement[] => {
-        const selector = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-        return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
-            (el) => !el.hasAttribute('disabled') && !el.hasAttribute('aria-hidden')
-        );
-    };
-
     // キーボードイベントハンドラー（refを使用して安定した参照を維持）
     const handleKeyDown = useCallback((e: KeyboardEvent) => {
-        if (!modalRef.current) return;
+        if (!modalRef.current || !isTopModalLayer(layer)) return;
 
         // Escapeキーでモーダルを閉じる
         if (e.key === 'Escape') {
@@ -77,7 +89,7 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
                 }
             }
         }
-    }, [modalRef]);
+    }, [modalRef, layer]);
 
     // フォーカストラップの実装
     useEffect(() => {
@@ -88,6 +100,10 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
         }
 
         // モーダルが開いた時の処理
+        openModalLayer(layer, parentLayer);
+        // useModalNavigation が同じ要素を扱うとき、層とキー操作をこの Modal に任せてもらう
+        const element = modalRef.current;
+        registerModalElement(element, layer);
         previousActiveElement.current = document.activeElement as HTMLElement;
         document.addEventListener('keydown', handleKeyDown);
         document.body.style.overflow = 'hidden';
@@ -111,13 +127,15 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
         return () => {
             document.removeEventListener('keydown', handleKeyDown);
             document.body.style.overflow = 'unset';
+            closeModalLayer(layer);
+            unregisterModalElement(element);
 
             // 前の要素にフォーカスを戻す
             if (previousActiveElement.current) {
                 previousActiveElement.current.focus();
             }
         };
-    }, [isOpen, handleKeyDown, modalRef]);
+    }, [isOpen, handleKeyDown, modalRef, layer, parentLayer]);
 
     if (!isOpen) return null;
 
@@ -138,7 +156,7 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
             {/* 背景オーバーレイ: グラデーションとぼかし効果 */}
             <div
                 className="absolute inset-0 glass-overlay transition-opacity duration-300"
-                onClick={onClose}
+                onClick={closeOnBackdropClick ? onClose : undefined}
                 aria-hidden="true"
             />
 
@@ -181,7 +199,10 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
 
                 {/* コンテンツ */}
                 <div className="p-4 sm:p-6 overflow-y-auto custom-scrollbar">
-                    {children}
+                    {/* 中で開くモーダルはこの Modal の子の層として扱う（utils/modalStack） */}
+                    <ModalLayerContext.Provider value={layer}>
+                        {children}
+                    </ModalLayerContext.Provider>
                 </div>
             </div>
         </div>,

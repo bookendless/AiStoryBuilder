@@ -1,7 +1,7 @@
 import { AIRequest, AIResponse, AISettings, OpenAIRequestBody, OpenAIResponse, OpenAIErrorResponse, ClaudeRequestBody, ClaudeResponse, ClaudeErrorResponse, GeminiRequestBody, GeminiResponse, GeminiErrorResponse, GeminiPromptFeedback, GeminiSafetyRating, LocalLLMRequestBody, LocalLLMResponse, LocalLLMErrorResponse } from '../types/ai';
 import { AIStreamDecoder, responseMetadata, getAIResponseIssue } from './aiResponseMetadata';
 import { EvaluationRequest, EvaluationResult } from '../types/evaluation';
-import { retryApiCall, getUserFriendlyErrorMessage } from '../utils/apiUtils';
+import { retryApiCall, getUserFriendlyErrorMessage, isRetryableAIError } from '../utils/apiUtils';
 import { parseAIResponse, validateResponse } from '../utils/aiResponseParser';
 import { decryptApiKeyAsync, sanitizeInputForPrompt, sanitizeInputForPromptWithMeta, DEFAULT_PROMPT_MAX_LENGTH, isAllowedLocalEndpoint } from '../utils/securityUtils';
 import { httpService } from './httpService';
@@ -14,7 +14,9 @@ import { PROMPTS, SYSTEM_PROMPT, STRICTNESS_INSTRUCTIONS, EVALUATION_PROMPT_CAP 
 import { parseJsonLoose } from '../utils/jsonExtract';
 import { normalizeWeaknessDetails } from './evaluation/normalizeWeaknessDetails';
 import { modelSupportsTemperature, isOpenAIReasoningModel } from '../utils/modelCapabilities';
-import { resolveMaxOutputTokens } from './providers';
+import { resolveMaxOutputTokens, providerRequiresApiKey, isSubscriptionProvider } from './providers';
+import { callClaudeCli, callGeminiCli } from './cliProviderService';
+import { callChatGptPlan } from './chatgptPlanService';
 
 
 class AIService {
@@ -1516,8 +1518,8 @@ class AIService {
 
   // プロバイダーに応じたAPIキーを取得（apiKeysから、またはapiKeyから）
   private getApiKeyForProvider(settings: AISettings): string {
-    if (settings.provider === 'local') {
-      return ''; // ローカルLLMはAPIキー不要
+    if (!providerRequiresApiKey(settings.provider)) {
+      return ''; // ローカルLLM・CLI（サブスクリプション）はAPIキー不要
     }
 
     // apiKeysから現在のプロバイダーのAPIキーを取得
@@ -1559,7 +1561,7 @@ class AIService {
 
       // プロバイダーに応じたAPIキーを取得
       const apiKey = this.getApiKeyForProvider(settings);
-      if (!apiKey && settings.provider !== 'local') {
+      if (!apiKey && providerRequiresApiKey(settings.provider)) {
         return {
           content: '',
           error: 'APIキーが設定されていません'
@@ -1596,6 +1598,20 @@ class AIService {
               return this.callGrok({ ...request, prompt: sanitizedPrompt, settings: settingsWithApiKey });
             case 'local':
               return this.callLocal({ ...request, prompt: sanitizedPrompt, settings: settingsWithApiKey });
+            case 'claude-cli':
+              return callClaudeCli({ ...request, prompt: sanitizedPrompt, settings }, {
+                systemPrompt: request.systemPrompt || SYSTEM_PROMPT,
+                maxOutputTokens: resolveMaxOutputTokens(settings),
+              });
+            case 'gemini-cli':
+              return callGeminiCli({ ...request, prompt: sanitizedPrompt, settings }, {
+                systemPrompt: request.systemPrompt || SYSTEM_PROMPT,
+              });
+            case 'chatgpt-plan':
+              return callChatGptPlan({ ...request, prompt: sanitizedPrompt, settings }, {
+                systemPrompt: request.systemPrompt || SYSTEM_PROMPT,
+                maxOutputTokens: resolveMaxOutputTokens(settings),
+              });
             default:
               throw new Error('サポートされていないプロバイダーです');
           }
@@ -1605,23 +1621,15 @@ class AIService {
           // 外側のPromise.raceで打ち切ると、受信済みの本文が失われる。
           timeout: 0, // HTTP aborts the response on timeout; partial text remains available.
           retryConfig: {
-            maxRetries: request.retryLimit ?? (isLocalProvider ? 2 : 3),
+            // サブスクの利用枠を消費するため、失敗しても自動では再試行しない
+            maxRetries: isSubscriptionProvider(settings.provider) ? 0 : request.retryLimit ?? (isLocalProvider ? 2 : 3),
             baseDelay: isLocalProvider ? 2000 : 1000, // ローカルLLMは待機時間を長く
             maxDelay: isLocalProvider ? 15000 : 10000,
             backoffMultiplier: 2
           },
+          signal: request.signal,
           // ストリーミングの場合は再試行しない（複雑になるため）
-          shouldRetry: (error: unknown) => {
-            if (request.onStream) return false;
-            if (!(error instanceof Error)) return false;
-            return (
-              error.message.includes('timeout') ||
-              error.message.includes('network') ||
-              error.message.includes('rate limit') ||
-              error.message.includes('500') ||
-              error.message.includes('503')
-            );
-          },
+          shouldRetry: (error: unknown) => !request.onStream && isRetryableAIError(error),
           onRetry: (attempt, error) => {
             console.warn(`AI API呼び出し失敗 (試行 ${attempt}):`, error);
           },

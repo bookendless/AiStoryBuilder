@@ -3,7 +3,16 @@
  * Phase 1: キーボードナビゲーション機能の実装
  */
 
-import { useEffect, useCallback, useRef } from 'react';
+import { useEffect, useCallback, useRef, useContext, useState } from 'react';
+import {
+  ModalLayerContext,
+  createModalLayerToken,
+  openModalLayer,
+  closeModalLayer,
+  isTopModalLayer,
+  modalLayerOfElement,
+  getFocusableElements,
+} from '../utils/modalStack';
 
 export interface KeyboardNavigationOptions {
   enabled?: boolean;
@@ -128,6 +137,14 @@ export const useKeyboardNavigation = (options: KeyboardNavigationOptions = {}) =
 
 /**
  * モーダルのキーボードナビゲーション
+ *
+ * 返した modalRef を Modal（components/common/Modal）に渡した場合、層の管理と
+ * Escape・Tab の処理は Modal に任せ、ここでは確定（Enter/Space）だけを扱う。
+ * 両方が別々に層を積むと、子の Modal が先・フックが後に登録されて
+ * フックだけが手前と判定され、Modal 本体のフォーカストラップが効かなくなるため。
+ * 独自のマークアップに modalRef を付けた場合は、ここで層を持ちフォーカストラップも行う。
+ * その場合、中で Modal を開いても子の層としては扱われない（このフックは ModalLayerContext を出さない）。
+ * 親子が同時に開くと親が手前と判定されるため、独自のマークアップの中に Modal を入れ子にしないこと。
  */
 export const useModalNavigation = (options: {
   isOpen: boolean;
@@ -148,9 +165,17 @@ export const useModalNavigation = (options: {
     onConfirmRef.current = onConfirm;
   }, [onClose, onConfirm]);
 
-  // フォーカストラップ
+  // 重なったモーダルのうち、いちばん手前のものだけがキー操作を処理する（utils/modalStack）
+  const [ownLayer] = useState(createModalLayerToken);
+  const parentLayer = useContext(ModalLayerContext);
+  /** modalRef の要素が Modal の本体か（そうなら層とキー操作は Modal が持つ） */
+  const isManagedByModal = () => modalLayerOfElement(modalRef.current) !== null;
+  /** このモーダルの層。Modal に渡していればその層を使う */
+  const currentLayer = () => modalLayerOfElement(modalRef.current) ?? ownLayer;
+
+  // フォーカストラップ（Modal に渡していないときだけ）
   const trapFocus = useCallback((e: KeyboardEvent) => {
-    if (!modalRef.current) return;
+    if (!modalRef.current || isManagedByModal() || !isTopModalLayer(ownLayer)) return;
 
     if (e.key === 'Escape') {
       onCloseRef.current();
@@ -158,41 +183,45 @@ export const useModalNavigation = (options: {
     }
 
     if (e.key === 'Tab') {
-      const focusableElements = modalRef.current.querySelectorAll(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
-      const firstElement = focusableElements[0] as HTMLElement;
-      const lastElement = focusableElements[focusableElements.length - 1] as HTMLElement;
+      const focusableElements = getFocusableElements(modalRef.current);
+      if (focusableElements.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const firstElement = focusableElements[0];
+      const lastElement = focusableElements[focusableElements.length - 1];
+      const current = document.activeElement as HTMLElement;
 
       if (e.shiftKey) {
-        if (document.activeElement === firstElement) {
+        if (current === firstElement || !focusableElements.includes(current)) {
           e.preventDefault();
-          lastElement?.focus();
+          lastElement.focus();
         }
       } else {
-        if (document.activeElement === lastElement) {
+        if (current === lastElement || !focusableElements.includes(current)) {
           e.preventDefault();
-          firstElement?.focus();
+          firstElement.focus();
         }
       }
     }
-  }, []);
+  }, [ownLayer]);
 
   // モーダルが開いた時の処理
   useEffect(() => {
     if (isOpen) {
+      // Modal の effect は子なので先に走り、ここに来た時点で要素は登録済み
+      const managed = isManagedByModal();
+      if (!managed) openModalLayer(ownLayer, parentLayer);
       previousActiveElement.current = document.activeElement as HTMLElement;
       document.addEventListener('keydown', trapFocus);
       document.body.style.overflow = 'hidden';
       
-      // モーダル内の最初の要素にフォーカス（初回のみ）
-      if (!hasInitialFocused.current) {
+      // モーダル内の最初の要素にフォーカス（初回のみ）。Modal に渡していれば Modal が行う
+      if (!managed && !hasInitialFocused.current) {
         hasInitialFocused.current = true;
         setTimeout(() => {
-          const firstFocusable = modalRef.current?.querySelector(
-            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-          ) as HTMLElement;
-          firstFocusable?.focus();
+          if (!modalRef.current) return;
+          getFocusableElements(modalRef.current)[0]?.focus();
         }, 100);
       }
     } else {
@@ -209,16 +238,20 @@ export const useModalNavigation = (options: {
     return () => {
       document.removeEventListener('keydown', trapFocus);
       document.body.style.overflow = 'unset';
+      closeModalLayer(ownLayer);
     };
-  }, [isOpen, trapFocus]);
+  }, [isOpen, trapFocus, ownLayer, parentLayer]);
 
   // onEnter/onSpaceは入力フィールドでは無視されるので安全
   // ただし、useKeyboardNavigationは既に入力フィールドをチェックしている
+  // 手前に別のモーダルが重なっている間は、閉じる・確定の操作を奥へ通さない
+  const isTop = () => isTopModalLayer(currentLayer());
+  // Escape は Modal（渡している場合）か trapFocus（渡していない場合）の一方だけが閉じる。
+  // ここでも呼ぶと onClose が2回走る
   useKeyboardNavigation({
     enabled: isOpen,
-    onEscape: () => onCloseRef.current(),
-    onEnter: onConfirmRef.current ? () => onConfirmRef.current?.() : undefined,
-    onSpace: onConfirmRef.current ? () => onConfirmRef.current?.() : undefined
+    onEnter: onConfirmRef.current ? () => { if (isTop()) onConfirmRef.current?.(); } : undefined,
+    onSpace: onConfirmRef.current ? () => { if (isTop()) onConfirmRef.current?.(); } : undefined
   });
 
   return { modalRef };

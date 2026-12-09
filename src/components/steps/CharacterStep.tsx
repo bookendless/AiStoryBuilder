@@ -4,6 +4,7 @@ import { Character } from '../../contexts/ProjectContext';
 import { useProject } from '../../contexts/useProject';
 import { useAI } from '../../contexts/useAI';
 import { aiService } from '../../services/aiService';
+import { providerAcceptsMediaInput } from '../../services/providers';
 import { CHARACTER_PROMPT_CAP } from '../../services/prompts/character';
 import { RelationshipDiagram } from '../tools/RelationshipDiagram';
 import { useToast } from '../useToast';
@@ -261,8 +262,8 @@ export const CharacterStep: React.FC<CharacterStepProps> = ({ onNavigateToStep }
       characterName: '',
     });
 
-    // クラウドAIかどうかを判定
-    const isCloudAI = settings.provider !== 'local';
+    // 画像を送れるか。ローカルLLMとサブスク枠（画像入力に非対応）では画像を外し、テキストだけで補完する
+    const isCloudAI = settings.provider !== 'local' && providerAcceptsMediaInput(settings.provider);
     const hasImage = !!character.image;
 
     setEnhancingId(character.id);

@@ -3,7 +3,7 @@ import { Settings, Key, Server, Zap, Lightbulb, BookOpen, Search, RefreshCw, Cli
 import { useAI } from '../contexts/useAI';
 import { useProject } from '../contexts/useProject';
 import { ragStore, reindexProject } from '../services/rag';
-import { AI_PROVIDERS, AVAILABLE_PROVIDERS, findModel, getMaxOutputTokens, getDefaultModelId, resolveMaxOutputTokens } from '../services/providers';
+import { AI_PROVIDERS, AVAILABLE_PROVIDERS, findModel, getMaxOutputTokens, getDefaultModelId, resolveMaxOutputTokens, providerRequiresApiKey } from '../services/providers';
 import { useToast } from './useToast';
 import { useModalNavigation } from '../hooks/useKeyboardNavigation';
 import { Modal } from './common/Modal';
@@ -11,6 +11,10 @@ import { useOverlayBackHandler } from '../contexts/useOverlayBackHandler';
 import { decryptApiKeyAsync, isEncryptedApiKey } from '../utils/securityUtils';
 import { modelSupportsTemperature } from '../utils/modelCapabilities';
 import { aiService } from '../services/aiService';
+import { ChatGptPlanPanel } from './ChatGptPlanPanel';
+import type { ChatGptPlanModelInfo } from '../services/providers/chatgptPlan';
+import { GeminiCliPanel } from './GeminiCliPanel';
+import { GEMINI_CLI_DEFAULT_MODEL, type GeminiCliModelInfo } from '../services/providers/geminiCli';
 
 // 保存済みの鍵が復号できないとき（鍵導出の種が変わった場合など）に表示する。
 // このとき入力欄は空のままにする。暗号文を入れると外部APIへそのまま送信されてしまう。
@@ -79,12 +83,29 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
   }, [settings]);
 
   const [formData, setFormData] = useState(buildInitialFormData);
+
+  // ChatGPT プランのモデル一覧はログイン後に取得する。provider.models は中身だけ入れ替わるため、
+  // 再描画のきっかけとして版数を持ち、選択中のモデルが一覧に無ければ先頭に合わせる
+  const [, setChatGptModelsVersion] = useState(0);
+  const handleChatGptModelsChanged = useCallback((models: ChatGptPlanModelInfo[]) => {
+    setChatGptModelsVersion((v) => v + 1);
+    setFormData((prev) => (prev.provider !== 'chatgpt-plan' || models.length === 0 || models.some((m) => m.slug === prev.model)
+      ? prev
+      : { ...prev, model: models[0].slug }));
+  }, []);
+  const handleGeminiCliModelsChanged = useCallback((models: GeminiCliModelInfo[]) => {
+    setChatGptModelsVersion((v) => v + 1);
+    // 選択中のモデルが一覧から消えた場合は、agy の既定（auto）に戻す
+    setFormData((prev) => (prev.provider !== 'gemini-cli' || prev.model === GEMINI_CLI_DEFAULT_MODEL || models.some((m) => m.slug === prev.model)
+      ? prev
+      : { ...prev, model: GEMINI_CLI_DEFAULT_MODEL }));
+  }, []);
   const [activeTab, setActiveTab] = useState<'model' | 'system'>('model');
 
   // 非同期でAPIキーを復号化して設定
   const decryptAndSetApiKey = useCallback(async () => {
     const version = ++keyLoadVersion.current;
-    if (settings.provider && settings.provider !== 'local') {
+    if (settings.provider && providerRequiresApiKey(settings.provider)) {
       const storedKey = settings.apiKeys?.[settings.provider] || settings.apiKey || '';
       let decryptedKey = '';
       try {
@@ -216,7 +237,7 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
 
   const handleTestConnection = async () => {
     // 復号できなかった鍵や暗号文をそのまま資格情報として送信しない
-    if (formData.provider !== 'local') {
+    if (providerRequiresApiKey(formData.provider)) {
       if (!formData.apiKey) {
         setTestResult({ success: false, message: 'APIキーが設定されていません。APIキーを入力してください。' });
         return;
@@ -381,7 +402,7 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
                       {provider.name}
                     </div>
                     <div className="text-sm text-gray-600 dark:text-gray-400 font-['Noto_Sans_JP']">
-                      {provider.isLocal ? 'ローカル実行' : 'クラウドAPI'}
+                      {provider.isLocal ? 'ローカル実行' : provider.subscription === 'cli' ? 'サブスクリプション（CLI）' : provider.subscription === 'chatgpt' ? 'サブスクリプション（ChatGPT）' : 'クラウドAPI'}
                       {provider.requiresApiKey && ' • APIキー必要'}
                     </div>
                   </div>
@@ -425,6 +446,12 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
                 </div>
               )}
             </div>
+          )}
+          {selectedProvider?.subscription === 'chatgpt' && (
+            <ChatGptPlanPanel onModelsChanged={handleChatGptModelsChanged} />
+          )}
+          {selectedProvider?.id === 'gemini-cli' && (
+            <GeminiCliPanel onModelsChanged={handleGeminiCliModelsChanged} />
           )}
         </div>
 
@@ -796,12 +823,16 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
             接続テスト
           </h4>
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-3 font-['Noto_Sans_JP']">
-            短い本文を生成して設定を確認します。最大4,096トークンの範囲で通常のAPI利用料金がかかります。
+            {selectedProvider?.subscription === 'cli'
+              ? '短い本文を生成して、CLI の起動とログイン状態を確認します。サブスクリプションの利用枠をわずかに消費します。'
+              : selectedProvider?.subscription === 'chatgpt'
+                ? '短い本文を生成して、ChatGPT へのログインとモデルを確認します。ChatGPT プランの利用枠をわずかに消費します。'
+                : '短い本文を生成して設定を確認します。最大4,096トークンの範囲で通常のAPI利用料金がかかります。'}
           </p>
 
           <button
             onClick={handleTestConnection}
-            disabled={isTesting || !formData.apiKey && formData.provider !== 'local'}
+            disabled={isTesting || !formData.apiKey && providerRequiresApiKey(formData.provider)}
             className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors font-['Noto_Sans_JP'] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isTesting ? 'テスト中...' : '接続をテスト'}

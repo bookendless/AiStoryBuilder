@@ -1,18 +1,18 @@
 import { AIModel, AIProvider } from '../../types/ai';
 
-// Claudeモデル定義（2026年9月27日時点の公式モデル一覧を反映）
+// Claudeモデル定義（2026年12月9日時点の公式モデル一覧を反映）
 //
 // descriptionは利用者に見える文言なので、公式ドキュメントで裏の取れない数値・時期は書かないこと。
 //
 // AIModel[] の注釈は、旧フィールド名 maxTokens の残存をコンパイルエラーにするため。
 // 出力上限を超える max_tokens は Claude API では 400（invalid_request_error）になる。
 //
-// Fable 5.1 / Opus 5.5 は思考が常時有効で、非ストリーミング応答の先頭に thinking ブロックが来る。
+// Fable 5.2 / 5.1 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 は思考が既定で有効で、非ストリーミング応答の先頭に thinking ブロックが来る。
 // 応答の解析は text ブロックだけを拾うこと（aiService の Claude 分岐を参照）。
 const CLAUDE_MODELS: AIModel[] = [
-  // --- 現行世代（Opus 5.5 / Fable 5.1 / Sonnet 5 / Haiku 4.5） ---
+  // --- 現行世代（Opus 5.5 / Fable 5.2 / Sonnet 5.5 / Haiku 5.5） ---
   // 先頭はプロバイダー切替時の既定モデルになる（AISettings が models[0] を選ぶ）。
-  // 公式が最初に推奨する Opus 5.5 を置き、高価な Fable 5.1 は2番目にする
+  // 公式が最初に推奨する Opus 5.5 を置き、高価な Fable 5.2 は2番目にする
   {
     id: 'claude-opus-5-5',
     name: 'Claude Opus 5.5',
@@ -24,9 +24,41 @@ const CLAUDE_MODELS: AIModel[] = [
     latencyClass: 'standard',
   },
   {
+    id: 'claude-fable-5-2',
+    name: 'Claude Fable 5.2',
+    description: '最新の最上位モデル（Fable 5.1 の後継で値下げ）。難度の高い推論と長時間のエージェント作業向け。思考は常時有効。1Mコンテキスト、最大128k出力（$8/$40）',
+    contextWindow: 1000000,
+    maxOutputTokens: 128000,
+    capabilities: ['テキスト', 'ビジョン', '高度推論', 'エージェント'],
+    recommendedUse: '最難関の長編構成・整合性検証、品質最優先の推敲',
+    latencyClass: 'standard',
+  },
+  {
+    id: 'claude-sonnet-5-5',
+    name: 'Claude Sonnet 5.5',
+    description: '最新のSonnet（Sonnet 5 の後継・同価格）。速度と知能のバランスに優れる。1Mコンテキスト、最大128k出力（$2/$10）',
+    contextWindow: 1000000,
+    maxOutputTokens: 128000,
+    capabilities: ['テキスト', 'ビジョン', '長文推論', 'エージェント'],
+    recommendedUse: '日常的な執筆の主力、計画立案、長文脈での推論',
+    latencyClass: 'standard',
+  },
+  {
+    id: 'claude-haiku-5-5',
+    name: 'Claude Haiku 5.5',
+    description: '最新のHaiku。高速・低価格。1Mコンテキスト、最大128k出力（10万トークンまでの入力は$0.10/$0.50、超えると$0.50/$2.50）',
+    contextWindow: 1000000,
+    maxOutputTokens: 128000,
+    capabilities: ['テキスト', 'ビジョン'],
+    recommendedUse: '高速チャット、大量のアイデア出し、要約',
+    latencyClass: 'fast',
+  },
+
+  // --- 1世代前（いずれも引き続き利用可能） ---
+  {
     id: 'claude-fable-5-1',
     name: 'Claude Fable 5.1',
-    description: '2026年9月1日リリースの最上位モデル。難度の高い推論と長時間のエージェント作業向け。思考は常時有効。1Mコンテキスト、最大128k出力（$10/$50）',
+    description: '2026年9月1日リリース。前世代の最上位モデル（claude-fable-5-2 への移行を推奨。5.2 の方が安価）。思考は常時有効。1Mコンテキスト、最大128k出力（$10/$50）',
     contextWindow: 1000000,
     maxOutputTokens: 128000,
     capabilities: ['テキスト', 'ビジョン', '高度推論', 'エージェント'],
@@ -36,7 +68,7 @@ const CLAUDE_MODELS: AIModel[] = [
   {
     id: 'claude-sonnet-5',
     name: 'Claude Sonnet 5',
-    description: '2026年登場の最新Sonnet。速度と知能のバランスに優れる。1Mコンテキスト、最大128k出力（$2/$10）',
+    description: '前世代のSonnet（claude-sonnet-5-5 への移行を推奨）。1Mコンテキスト、最大128k出力（$2/$10）',
     contextWindow: 1000000,
     maxOutputTokens: 128000,
     capabilities: ['テキスト', 'ビジョン', '長文推論', 'エージェント'],
@@ -47,7 +79,7 @@ const CLAUDE_MODELS: AIModel[] = [
   {
     id: 'claude-haiku-4-5-20251001',
     name: 'Claude Haiku 4.5',
-    description: '2025年10月登場。驚異的な速度と知能を両立',
+    description: '2025年10月登場。前世代のHaiku（claude-haiku-5-5 への移行を推奨）。200kコンテキスト（$1/$5）',
     contextWindow: 200000,
     maxOutputTokens: 64000,
     capabilities: ['テキスト', 'ビジョン'],

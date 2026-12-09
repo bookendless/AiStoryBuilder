@@ -3,14 +3,19 @@ import { AIModel, AIProvider } from '../../types/ai';
 // Geminiモデル定義
 // descriptionは利用者に見える文言なので、裏の取れない数値・時期は書かないこと。
 // 3.8 / 3.7 は公式モデル一覧で位置づけのみ確認済み。それ以外の世代の記述は未検証
-// 2026年9月27日時点の公式一覧で、テキスト生成モデルの新規追加はなし（3.8 Flash が最新）。
-// 2.5系は「過去に利用実績のあるユーザーのみ」に提供が絞られている。新規ユーザーの既定値に使わないこと
+// 2026年12月9日時点。Gemini 4 世代（Carbon / Neon / Hydrogen）は Firebase AI Logic の公式モデル一覧と
+// Gemini API の料金ページで確認済み。Gemini 4 Argon は非推奨（2026年12月15日から Carbon へ転送）のため載せない。
+// 3.7 Flash・3.5 Flash は非推奨で、Gemini Developer API ではそれぞれ 3.8 Flash・3.6 Flash へ転送される。
+// 2.5 Pro / Flash は2026年12月1日から別モデルへ転送される（保存済み設定のために一覧には残す）。
+// 既定は無料枠のある 3.8 Flash のまま（Gemini 4 は Hydrogen 以外が課金必須）。
+// Gemini 4 の出力上限は「最大1Mトークンの長文生成」とあるが、通常の生成の上限は未確認のため 65,536 に揃えた
 //
 // 配列に AIModel[] を付けているのは、旧フィールド名 maxTokens が残っていたら
 // コンパイルエラーにするため。型注釈なしで models: GEMINI_MODELS と代入すると
 // 余剰プロパティ検査が効かず、古いキーが黙って生き残る。
 const GEMINI_MODELS: AIModel[] = [
-  // --- Gemini 3.8 Series (Latest, Stable) ---
+  // --- Gemini 3.8 Series (Stable, 既定) ---
+  // 先頭はプロバイダー切替時の既定モデルになる。無料枠のある 3.8 Flash を置く
   {
     id: 'gemini-3.8-flash',
     name: 'Gemini 3.8 Flash',
@@ -24,11 +29,43 @@ const GEMINI_MODELS: AIModel[] = [
     latencyClass: 'fast',
   },
 
+  // --- Gemini 4 Series (Stable, 2026年10〜11月) ---
+  {
+    id: 'gemini-4-carbon',
+    name: 'Gemini 4 Carbon',
+    description: '2026年11月10日リリースのGemini 4最上位。最も複雑な作業向け。1Mトークンコンテキスト（$4/$20）。課金設定が必要。',
+    contextWindow: 1048576,
+    maxOutputTokens: 65536,
+    capabilities: ['テキスト', 'ビジョン', '動画', '音声', 'PDF', '思考モード', 'コード実行'],
+    recommendedUse: '最難関の長編構成・整合性検証、品質最優先の推敲',
+    latencyClass: 'standard',
+  },
+  {
+    id: 'gemini-4-neon',
+    name: 'Gemini 4 Neon',
+    description: '2026年11月18日リリース。コード・分析向けの上位モデル。1Mトークンコンテキスト（$3/$15）。課金設定が必要。',
+    contextWindow: 1048576,
+    maxOutputTokens: 65536,
+    capabilities: ['テキスト', 'ビジョン', '動画', '音声', 'PDF', '思考モード', 'コード実行'],
+    recommendedUse: '複雑な構成・設定の整合性分析、長い文脈での推論',
+    latencyClass: 'standard',
+  },
+  {
+    id: 'gemini-4-hydrogen',
+    name: 'Gemini 4 Hydrogen',
+    description: '2026年11月12日リリース。日常用途向けのGemini 4（Flashの後継）。1Mトークンコンテキスト（$1.50/$7.50）。無料枠あり。',
+    contextWindow: 1048576,
+    maxOutputTokens: 65536,
+    capabilities: ['テキスト', 'ビジョン', '動画', '音声', 'PDF', '思考モード', 'コード実行'],
+    recommendedUse: '日常的な執筆の主力、章ごとの草案生成',
+    latencyClass: 'fast',
+  },
+
   // --- Gemini 3.7 Series (Previous-gen) ---
   {
     id: 'gemini-3.7-flash',
     name: 'Gemini 3.7 Flash',
-    description: '前世代のFlash。複雑なコーディング・エージェントワークフロー・信頼性の高いマルチステップ実行向け（最新はgemini-3.8-flash）。',
+    description: '【非推奨】リクエストは gemini-3.8-flash に転送されます。3.8 Flash への切り替えを推奨。',
     contextWindow: 1048576,
     // 未確認。3.6 / 3.5 の公式記載に揃えた
     maxOutputTokens: 65536,
@@ -41,7 +78,7 @@ const GEMINI_MODELS: AIModel[] = [
   {
     id: 'gemini-3.6-flash',
     name: 'Gemini 3.6 Flash',
-    description: '2026年7月GA。前世代Flash。速度とマルチモーダル性能のバランスに優れる（最新はgemini-3.7-flash）。1Mトークン入力/最大65k出力。',
+    description: '2026年7月GA。前世代Flash。速度とマルチモーダル性能のバランスに優れる（最新はgemini-3.8-flash）。1Mトークン入力/最大65k出力。',
     contextWindow: 1048576,
     maxOutputTokens: 65536,
     capabilities: ['テキスト', 'ビジョン', '動画', '音声', 'PDF', '思考モード', 'コード実行'],
@@ -53,7 +90,7 @@ const GEMINI_MODELS: AIModel[] = [
   {
     id: 'gemini-3.5-flash',
     name: 'Gemini 3.5 Flash',
-    description: '2026年5月登場。基盤性能を持つレガシーFlash。1Mトークンコンテキスト、最大65k出力。',
+    description: '【非推奨】リクエストは gemini-3.6-flash に転送されます。3.8 Flash への切り替えを推奨。',
     contextWindow: 1048576,
     maxOutputTokens: 65536,
     capabilities: ['テキスト', 'ビジョン', '動画', '音声', 'PDF', '思考モード', 'コード実行'],
@@ -111,7 +148,7 @@ const GEMINI_MODELS: AIModel[] = [
   {
     id: 'gemini-2.5-pro',
     name: 'Gemini 2.5 Pro',
-    description: '【利用制限あり】過去に利用実績のあるユーザーのみ利用可能（新規はgemini-3.1-pro-previewを推奨）。2025年6月GA。安定した2Mトークンコンテキスト。',
+    description: '【転送中】2026年12月1日から別モデルに転送されます。gemini-4-neon などへの切り替えを推奨。',
     contextWindow: 2000000,
     maxOutputTokens: 65536,
     capabilities: ['テキスト', 'ビジョン', 'オーディオ', '思考モード', 'コード実行'],
@@ -121,7 +158,7 @@ const GEMINI_MODELS: AIModel[] = [
   {
     id: 'gemini-2.5-flash',
     name: 'Gemini 2.5 Flash',
-    description: '【利用制限あり】過去に利用実績のあるユーザーのみ利用可能（新規はgemini-3.8-flashを推奨）。低レイテンシで大容量のタスク向け。',
+    description: '【転送中】2026年12月1日から gemini-3.5-flash-lite に転送されます。gemini-3.8-flash への切り替えを推奨。',
     contextWindow: 1000000,
     maxOutputTokens: 65536,
     capabilities: ['テキスト', 'ビジョン', '思考モード'],

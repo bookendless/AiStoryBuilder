@@ -1,6 +1,6 @@
 import React, { useState, ReactNode, useMemo, useCallback, useEffect } from 'react';
 import { AISettings } from '../types/ai';
-import { getMaxOutputTokens } from '../services/providers';
+import { getMaxOutputTokens, providerRequiresApiKey, isSubscriptionProvider } from '../services/providers';
 import { encryptApiKey, encryptApiKeyAsync } from '../utils/securityUtils';
 import { storageService } from '../services/storageService';
 import { AIContext } from './useAI';
@@ -244,7 +244,7 @@ export const AIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     // APIキーが提供された場合、プロバイダーに応じてapiKeysに保存
     if (newSettings.apiKey !== undefined) {
       const provider = updated.provider;
-      if (provider && provider !== 'local') {
+      if (provider && providerRequiresApiKey(provider)) {
         // APIキーを暗号化してapiKeysに保存。失敗時は状態を変えずに例外を呼び出し元へ送出する
         const encryptedKey = await encryptApiKeyForStorage(newSettings.apiKey);
         updated.apiKeys = {
@@ -311,7 +311,9 @@ export const AIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     (settings.provider === 'claude' && (settings.apiKey || settings.apiKeys?.['claude'])) ||
     (settings.provider === 'gemini' && (settings.apiKey || settings.apiKeys?.['gemini'])) ||
     (settings.provider === 'grok' && (settings.apiKey || settings.apiKeys?.['grok'])) ||
-    (settings.provider === 'local' && settings.localEndpoint)
+    (settings.provider === 'local' && settings.localEndpoint) ||
+    // サブスク枠のプロバイダーは API キーを持たない。ログイン状態は呼び出し時に判定してエラーで知らせる
+    isSubscriptionProvider(settings.provider)
   ), [settings]);
 
   // レガシー形式のAPIキーを検出してログ出力

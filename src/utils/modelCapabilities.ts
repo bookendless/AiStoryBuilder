@@ -1,3 +1,5 @@
+import { isSubscriptionProvider } from '../services/providers';
+
 /**
  * モデルごとのAPIパラメータ対応状況の判定。
  *
@@ -21,12 +23,15 @@ export const isOpenAIReasoningModel = (model: string): boolean => {
  * モデルが temperature パラメータを受け付けるか判定する。
  * 非対応モデルに temperature を送ると 400 になるため、リクエストボディから省略する。
  *
- * - Claude: opus 4.7 / 4.8 / 4.9 系、opus-5（opus-5-5 を含む）/ sonnet-5 / fable-5 / mythos-5 系
+ * - Claude: opus 4.7 / 4.8 / 4.9 系、opus-5（opus-5-5 を含む）/ sonnet-5（5-5 を含む）/ haiku-5（5-5）/ fable-5 / mythos-5 系
  * - OpenAI: GPT-5 系・GPT-6 系および o1 / o3 / o4 系（リーズニングモデル）
  */
 export const modelSupportsTemperature = (model: string, provider?: string): boolean => {
+  // サブスク枠のプロバイダーは temperature を渡せない。Claude CLI には指定手段が無く、
+  // ChatGPT プランは公式に非対応（Sign in with ChatGPT の Preview limitations）
+  if (isSubscriptionProvider(provider)) return false;
   if (!model) return true;
-  if ((!provider || provider === 'claude') && /^claude-(?:opus-4-[789](?:-|$)|(?:opus|sonnet|fable|mythos)-5(?:-|$))/.test(model)) return false;
+  if ((!provider || provider === 'claude') && /^claude-(?:opus-4-[789](?:-|$)|(?:opus|sonnet|haiku|fable|mythos)-5(?:-|$))/.test(model)) return false;
   if ((!provider || provider === 'openai') && isOpenAIReasoningModel(model)) return false;
   return true;
 };

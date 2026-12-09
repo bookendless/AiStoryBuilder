@@ -2,6 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { getModelPrice, estimateCost, formatUsd } from '../../utils/aiPricingUtils';
 
 describe('getModelPrice', () => {
+  it('サブスク枠は従量課金されないため 0 円として扱う（OpenAI の単価で架空の料金を出さない）', () => {
+    expect(getModelPrice('claude-cli', 'claude-sonnet-5')).toEqual({ input: 0, output: 0 });
+    expect(getModelPrice('chatgpt-plan', 'gpt-5.6-sol')).toEqual({ input: 0, output: 0 });
+  });
   it('Claude Opusは高単価', () => {
     expect(getModelPrice('claude', 'claude-opus-4-8')).toEqual({ input: 5, output: 25 });
   });
@@ -37,7 +41,24 @@ describe('getModelPrice', () => {
     expect(getModelPrice('openai', 'gpt-5.6-mini')).toEqual({ input: 0.25, output: 2 });
   });
   it('Geminiのflash-liteはflashより先にマッチ', () => {
-    expect(getModelPrice('gemini', 'gemini-3.1-flash-lite')).toEqual({ input: 0.1, output: 0.4 });
+    expect(getModelPrice('gemini', 'gemini-3.1-flash-lite')).toEqual({ input: 0.25, output: 1.5 });
+    expect(getModelPrice('gemini', 'gemini-2.5-flash-lite')).toEqual({ input: 0.1, output: 0.4 });
+    expect(getModelPrice('gemini', 'gemini-2.5-flash')).toEqual({ input: 0.3, output: 2.5 });
+  });
+  it('2026年12月時点の新モデルは公式の単価', () => {
+    expect(getModelPrice('gemini', 'gemini-4-carbon')).toEqual({ input: 4, output: 20 });
+    expect(getModelPrice('gemini', 'gemini-4-neon')).toEqual({ input: 3, output: 15 });
+    expect(getModelPrice('gemini', 'gemini-4-hydrogen')).toEqual({ input: 1.5, output: 7.5 });
+    expect(getModelPrice('gemini', 'gemini-3.8-flash')).toEqual({ input: 0.75, output: 3.75 });
+    expect(getModelPrice('openai', 'gpt-6.2-astra')).toEqual({ input: 8, output: 40 });
+    expect(getModelPrice('openai', 'gpt-6.2-sol')).toEqual({ input: 2, output: 10 });
+    expect(getModelPrice('openai', 'gpt-6.1-terra')).toEqual({ input: 1, output: 5 });
+    expect(getModelPrice('openai', 'gpt-6-astra')).toEqual({ input: 10, output: 50 });
+    expect(getModelPrice('claude', 'claude-fable-5-2')).toEqual({ input: 8, output: 40 });
+    expect(getModelPrice('claude', 'claude-fable-5-1')).toEqual({ input: 10, output: 50 });
+    expect(getModelPrice('claude', 'claude-sonnet-5-5')).toEqual({ input: 2, output: 10 });
+    expect(getModelPrice('claude', 'claude-haiku-5-5')).toEqual({ input: 0.1, output: 0.5 });
+    expect(getModelPrice('claude', 'claude-haiku-4-5-20251001')).toEqual({ input: 1, output: 5 });
   });
   it('ローカルは無料', () => {
     expect(getModelPrice('local', 'local-model')).toEqual({ input: 0, output: 0 });

@@ -3,6 +3,8 @@
  * 再試行機能とエラーハンドリングを提供
  */
 
+import { AppError } from '../types/errors';
+
 export interface RetryConfig {
   maxRetries: number;
   baseDelay: number;
@@ -12,6 +14,8 @@ export interface RetryConfig {
 
 export interface ApiCallOptions {
   timeout?: number;
+  /** 中断されたら、待機中の再試行を取りやめて直前のエラーを投げる（中断後に課金される呼び出しを出さないため） */
+  signal?: AbortSignal;
   retryConfig?: RetryConfig;
   shouldRetry?: (error: unknown) => boolean;
   onRetry?: (attempt: number, error: unknown) => void;
@@ -27,6 +31,41 @@ const DEFAULT_RETRY_CONFIG: RetryConfig = {
 };
 
 /**
+ * AI 生成の失敗を自動で再試行してよいか。
+ *
+ * 各プロバイダーの失敗は APIError（日本語の文言）で届くため、文言ではなく分類で判定する。
+ * 以前は英語の文言（'rate limit' など）で判定していたため、429 や 5xx がほとんど再試行されていなかった。
+ * タイムアウトは再試行すると待ち時間と課金が何倍にもなるため対象外。中断（AbortError）も再試行しない。
+ */
+export const isRetryableAIError = (error: unknown): boolean => {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'AbortError') return false;
+  if (error instanceof AppError) {
+    return error.category === 'rate_limit' || error.category === 'server_error' || error.category === 'network';
+  }
+  const message = error.message.toLowerCase();
+  return ['network', 'rate limit', '500', '502', '503'].some(pattern => message.includes(pattern));
+};
+
+/** delay ミリ秒待つ。途中で中断されたらすぐに戻る */
+const waitUnlessAborted = (delay: number, signal?: AbortSignal): Promise<void> =>
+  new Promise(resolve => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, delay);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+
+/**
  * 再試行機能付きのAPI呼び出し
  * @param apiCall API呼び出し関数
  * @param options オプション設定
@@ -38,6 +77,7 @@ export const retryApiCall = async <T>(
 ): Promise<T> => {
   const {
     timeout = 30000,
+    signal,
     retryConfig = DEFAULT_RETRY_CONFIG,
     shouldRetry,
     onRetry,
@@ -72,8 +112,8 @@ export const retryApiCall = async <T>(
       clearTimeout(timeoutId);
       lastError = error;
       
-      // shouldRetryが指定されている場合、再試行可能かチェック
-      if (shouldRetry && !shouldRetry(error)) {
+      // 中断された呼び出しは再試行しない。shouldRetryが指定されている場合、再試行可能かチェック
+      if (signal?.aborted || (shouldRetry && !shouldRetry(error))) {
         if (onError) {
           onError(error);
         }
@@ -102,7 +142,13 @@ export const retryApiCall = async <T>(
       console.warn(`API呼び出し失敗 (試行 ${attempt + 1}/${retryConfig.maxRetries + 1}):`, error);
       console.log(`${delay}ms後に再試行します...`);
       
-      await new Promise(resolve => setTimeout(resolve, delay));
+      await waitUnlessAborted(delay, signal);
+      if (signal?.aborted) {
+        if (onError) {
+          onError(error);
+        }
+        throw error;
+      }
     } finally {
       clearTimeout(timeoutId);
     }
