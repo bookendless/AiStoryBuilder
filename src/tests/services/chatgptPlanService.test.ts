@@ -117,6 +117,25 @@ describe('callChatGptPlan', () => {
     expect(generateCalls()[0]).toMatchObject({ temperature: null, maxOutputTokens: null });
   });
 
+  it('拒否が届く間に中断されたら、送り直さない', async () => {
+    const controller = new AbortController();
+    const req = request({ settings: { ...settings, model: 'gpt-abort-during-reject' }, signal: controller.signal });
+    mockState.replies = [
+      { reject: 'http:400:{"error":{"code":"unsupported_parameter","message":"Unsupported parameter: \'max_output_tokens\'"}}' },
+      { events: [delta('should not run'), completed] },
+    ];
+    const invoke = (await import('@tauri-apps/api/core')).invoke as unknown as { mockImplementationOnce: (fn: (cmd: string, args: Record<string, unknown>) => Promise<unknown>) => void };
+    invoke.mockImplementationOnce(async (cmd, args) => {
+      mockState.calls.push({ cmd, args });
+      controller.abort();
+      throw mockState.replies.shift()?.reject;
+    });
+    const response = await callChatGptPlan(req, options);
+    expect(generateCalls()).toHaveLength(1);
+    expect(response.content).toBe('');
+    expect(response.error).toBeDefined();
+  });
+
   it('モデル未選択・画像入力・中断済みでは呼び出さない', async () => {
     expect((await callChatGptPlan(request({ settings: { ...settings, model: '' } }), options)).error).toContain('モデル');
     expect((await callChatGptPlan(request({ image: 'data:image/png;base64,AAAA' }), options)).error).toContain('画像');

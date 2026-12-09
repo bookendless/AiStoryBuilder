@@ -278,6 +278,11 @@ mod protect {
     }
 }
 
+/// 中断がすでに届いているか（待たずに調べる）
+fn was_cancelled(cancel_rx: &mut oneshot::Receiver<()>) -> bool {
+    matches!(cancel_rx.try_recv(), Ok(()))
+}
+
 fn write_credentials(dir: &Path, credentials: &Credentials) -> Result<(), String> {
     let json = serde_json::to_vec(credentials).map_err(|e| e.to_string())?;
     write_private_bytes(&credentials_path(dir), &protect::protect(&json)?)
@@ -489,7 +494,7 @@ pub async fn chatgpt_sign_in(
     result
 }
 
-async fn sign_in(app: &AppHandle, state: &ChatGptPlan, cancel_rx: oneshot::Receiver<()>) -> Result<SignInResult, String> {
+async fn sign_in(app: &AppHandle, state: &ChatGptPlan, mut cancel_rx: oneshot::Receiver<()>) -> Result<SignInResult, String> {
     let dir = data_dir(app)?;
     let mut host = load_or_create_host(&dir)?;
     let first_sign_in = host.client_id.is_none();
@@ -527,7 +532,8 @@ async fn sign_in(app: &AppHandle, state: &ChatGptPlan, cancel_rx: oneshot::Recei
 
     let callback = tokio::select! {
         result = wait_for_callback(&listener, &oauth_state) => result,
-        _ = cancel_rx => Err("cancelled".to_string()),
+        // 受け口は手放さない。コールバック後のトークン交換中に中断されても、保存の前に気付けるようにする
+        _ = &mut cancel_rx => Err("cancelled".to_string()),
         _ = tokio::time::sleep(SIGN_IN_TIMEOUT) => Err("timeout".to_string()),
     };
     let callback = match callback {
@@ -598,6 +604,10 @@ async fn sign_in(app: &AppHandle, state: &ChatGptPlan, cancel_rx: oneshot::Recei
     // 走行中のリフレッシュが古いアカウントの資格情報で上書きしないよう、書き込みだけはロックの中で行う。
     // ブラウザでの待ち（最大5分）の間ロックを持つと、その間の生成がすべて止まるため
     let _guard = state.token_lock.lock().await;
+    // 設定画面を閉じた・中止を押したのにログイン状態になるのを防ぐ（コールバック後の中断はここで拾う）
+    if was_cancelled(&mut cancel_rx) {
+        return Err("cancelled".into());
+    }
     write_credentials(&dir, &credentials)?;
     Ok(SignInResult { email: claims.email, first_sign_in })
 }
@@ -893,6 +903,15 @@ pub fn chatgpt_cancel(state: State<'_, ChatGptPlan>, request_id: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancellation_is_seen_without_waiting() {
+        let registry = crate::cancel_registry::CancelRegistry::default();
+        let mut rx = registry.register("sign-in");
+        assert!(!was_cancelled(&mut rx));
+        registry.cancel("sign-in");
+        assert!(was_cancelled(&mut rx));
+    }
 
     #[test]
     fn pkce_challenge_is_unpadded_base64url_sha256() {

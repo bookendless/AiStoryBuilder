@@ -163,6 +163,10 @@ async function streamOnce(
 ): Promise<StreamOutcome> {
   const requestId = crypto.randomUUID();
   const outcome: StreamOutcome = { content: '', completed: false };
+  if (request.signal?.aborted) {
+    outcome.invokeError = parseRustError('cancelled');
+    return outcome;
+  }
   let resolveTerminal: () => void = () => {};
   const terminal = new Promise<void>((resolve) => { resolveTerminal = resolve; });
 
@@ -253,7 +257,10 @@ export async function callChatGptPlan(
   const rejected = outcome.invokeError ?? outcome.failure;
   if (rejected && !outcome.content && !modelsWithoutOptionalParams.has(model) && rejectsOptionalParams(rejected)) {
     modelsWithoutOptionalParams.add(model);
-    outcome = await streamOnce(request, options, false, timeoutMs);
+    // 拒否が届く間に中断されていたら送り直さない（中断済みの signal には abort が二度と来ず、止められないまま利用枠を使う）
+    if (!request.signal?.aborted) {
+      outcome = await streamOnce(request, options, false, timeoutMs);
+    }
   }
 
   let error: string | undefined;
