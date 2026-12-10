@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import type { Project } from '../../../types/project';
-import type { CharacterChange, NarrativeItem, NarrativeRequirement, NarrativeSource, NarrativeState, PastEvent, RequirementTransition } from '../../../types/narrative';
-import { FIELDS, FIELD_LABELS, KNOWLEDGE_LABELS, STATUS_LABELS } from '../../../services/narrative/state';
+import type { AccessMode, CharacterChange, EventAccess, EventAccessChange, NarrativeItem, NarrativeRequirement, NarrativeSource, NarrativeState, PastEvent, RequirementTransition } from '../../../types/narrative';
+import { ACCESS_LABELS, ACCESS_MODES, describeKnownBy, FIELDS, FIELD_LABELS, KNOWLEDGE_LABELS, STATUS_LABELS } from '../../../services/narrative/state';
 import { narrativeButton, narrativeInput, narrativeMuted, narrativeWarning } from './styles';
 import { findQuote } from '../../../services/narrative/source';
 
-type Item = CharacterChange | PastEvent | NarrativeRequirement | RequirementTransition;
+type Item = CharacterChange | PastEvent | NarrativeRequirement | RequirementTransition | EventAccessChange;
+
+const accessText = (project: Project, a: EventAccess) => describeKnownBy(project, { knownBy: [a], characterIds: [] });
 export const NarrativeItemEditor: React.FC<{ item: NarrativeItem; project: Project; previous: NarrativeState; disabled: boolean; onSave: (item: NarrativeItem) => void; onSource: (source: NarrativeSource) => void; onRegister: (name: string) => void }> = ({ item: raw, project, previous, disabled, onSave, onSource, onRegister }) => {
   const item = raw as Item;
   const [edited, setEdited] = useState<Item>(structuredClone(item));
@@ -14,7 +16,7 @@ export const NarrativeItemEditor: React.FC<{ item: NarrativeItem; project: Proje
   const input = narrativeInput;
   const button = narrativeButton;
   const character = 'characterId' in item ? project.characters.find(c => c.id === item.characterId) : undefined;
-  const title = 'field' in item ? `${character?.name ?? item.characterName ?? '未登録の人物'} / ${FIELD_LABELS[item.field]}` : 'requirementId' in item ? '約束の状態変更' : 'kind' in item ? '新しい約束・未解決事項' : '出来事';
+  const title = 'eventId' in item ? '過去の出来事を知った人物' : 'field' in item ? `${character?.name ?? item.characterName ?? '未登録の人物'} / ${FIELD_LABELS[item.field]}` : 'requirementId' in item ? '約束の状態変更' : 'kind' in item ? '新しい約束・未解決事項' : '出来事';
   const oldValues = 'field' in item && Object.prototype.hasOwnProperty.call(previous.characters, item.characterId) ? previous.characters[item.characterId][item.field] : [];
   const change = (next: Item) => {
     const source: NarrativeSource = { ...next.source, kind: 'author', reason: next.source.kind === 'author' ? next.source.reason : '' };
@@ -22,7 +24,8 @@ export const NarrativeItemEditor: React.FC<{ item: NarrativeItem; project: Proje
   };
   return <>
     <h3 className="text-sm font-semibold">{title}</h3>
-    {'field' in item ? <><p className={narrativeMuted}>旧値: {oldValues?.map(v => v.text).join(' / ') || '未記載'}</p><p className="text-sm">新値: {item.operation === 'clear' ? 'クリア' : item.values.map(v => `${v.text}${v.knowledge ? `（${KNOWLEDGE_LABELS[v.knowledge]}）` : ''}`).join(' / ')}</p></> : 'description' in item ? <p className="text-sm whitespace-pre-wrap">{item.description}</p> : <p className="text-sm">{previous.requirements.find(r => r.id === item.requirementId)?.description ?? item.requirementId} → {STATUS_LABELS[item.status] ?? item.status}</p>}
+    {'eventId' in item ? <p className="text-sm">{accessText(project, item.access)}が「{previous.events.find(e => e.id === item.eventId)?.description ?? '（この章で追加された出来事）'}」を知った</p> : 'field' in item ? <><p className={narrativeMuted}>旧値: {oldValues?.map(v => v.text).join(' / ') || '未記載'}</p><p className="text-sm">新値: {item.operation === 'clear' ? 'クリア' : item.values.map(v => `${v.text}${v.knowledge ? `（${KNOWLEDGE_LABELS[v.knowledge]}）` : ''}`).join(' / ')}</p></> : 'description' in item ? <p className="text-sm whitespace-pre-wrap">{item.description}</p> : <p className="text-sm">{previous.requirements.find(r => r.id === item.requirementId)?.description ?? item.requirementId} → {STATUS_LABELS[item.status] ?? item.status}</p>}
+    {'description' in item && !('kind' in item) && <p className={narrativeMuted}>知っている人物: {describeKnownBy(project, item)}</p>}
     {item.warnings.map((w, i) => <p key={i} className={narrativeWarning}>{w}</p>)}
     <blockquote className="text-sm text-gray-800 dark:text-gray-100 border-l-2 border-indigo-400 pl-3 whitespace-pre-wrap break-words">{item.source.quote}</blockquote>
     {item.source.kind === 'author' && <p className={narrativeMuted}>作者の修正理由: {item.source.reason || '未記入'}</p>}
@@ -51,10 +54,37 @@ export const NarrativeItemEditor: React.FC<{ item: NarrativeItem; project: Proje
       </>}
       {'description' in edited && <label className="block">内容<textarea className={input} value={edited.description} onChange={e => change({ ...edited, description: e.target.value })} /></label>}
       {'characterIds' in edited && <fieldset><legend>関連する人物</legend>{project.characters.map(c => <label key={c.id} className="inline-flex gap-1 mr-3"><input type="checkbox" checked={edited.characterIds.includes(c.id)} onChange={e => change({ ...edited, characterIds: e.target.checked ? [...edited.characterIds, c.id] : edited.characterIds.filter(id => id !== c.id) })} />{c.name}</label>)}{edited.characterIds.filter(id => !project.characters.some(c => c.id === id)).map(id => <button key={id} className={button} onClick={() => change({ ...edited, characterIds: edited.characterIds.filter(x => x !== id) })}>不明な人物 {id} を外す</button>)}</fieldset>}
+      {'description' in edited && !('kind' in edited) && <KnownByEditor project={project} event={edited} onChange={next => change(next)} />}
+      {'eventId' in edited && <AccessRow project={project} access={edited.access} onChange={access => access && change({ ...edited, access })} required />}
       {'kind' in edited && <label className="block">回収予定の章<select className={input} value={edited.plannedChapterId ?? ''} onChange={e => change({ ...edited, plannedChapterId: e.target.value || undefined })}><option value="">未定</option>{project.chapters.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>}
       {'requirementId' in edited && <><label className="block">状態<select className={input} value={edited.status} onChange={e => change({ ...edited, status: e.target.value as RequirementTransition['status'] })}><option value="open">未解決に戻す</option><option value="resolved">解決</option><option value="deferred">持ち越し</option><option value="dropped">取り下げ</option></select></label><label className="block">持ち越し・取り下げの理由<input className={input} value={edited.reason ?? ''} onChange={e => change({ ...edited, reason: e.target.value })} /></label></>}
       <label className="block">作者の修正理由（必須）<textarea className={input} value={edited.source.kind === 'author' ? edited.source.reason ?? '' : ''} onChange={e => change({ ...edited, source: { ...edited.source, kind: 'author', reason: e.target.value } })} /></label>
       <button className={button} disabled={!edited.source.reason?.trim()} onClick={() => { onSave(edited); setEditing(false); }}>修正を保存して未判断に戻す</button><p className={narrativeMuted}>修正はこのボタンで保存されます。採用判断には保存済みの内容を使います。</p>
     </fieldset>}
   </>;
+};
+
+const AccessRow: React.FC<{ project: Project; access?: EventAccess; characterId?: string; required?: boolean; onChange: (access: EventAccess | undefined) => void }> = ({ project, access, characterId, required, onChange }) => {
+  const id = access?.characterId ?? characterId ?? '';
+  const person = project.characters.find(c => c.id === id);
+  return <div className="flex flex-wrap items-center gap-2">
+    {characterId ? <span className="min-w-[6rem]">{person?.name ?? '不明な人物'}</span> : <select aria-label="人物" className={`${narrativeInput} w-auto`} value={id} onChange={e => e.target.value && onChange({ ...(access ?? { mode: 'told' as AccessMode }), characterId: e.target.value })}>{project.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+    <select aria-label={`${person?.name ?? ''}の知り方`} className={`${narrativeInput} w-auto`} value={access?.mode ?? ''} onChange={e => onChange(e.target.value ? { characterId: id, mode: e.target.value as AccessMode, ...(e.target.value === 'told' && access?.fromCharacterId ? { fromCharacterId: access.fromCharacterId } : {}) } : undefined)}>
+      {!required && <option value="">知らない</option>}
+      {ACCESS_MODES.map(m => <option key={m} value={m}>{ACCESS_LABELS[m]}</option>)}
+    </select>
+    {access?.mode === 'told' && <select aria-label={`${person?.name ?? ''}に伝えた人物`} className={`${narrativeInput} w-auto`} value={access.fromCharacterId ?? ''} onChange={e => onChange({ ...access, fromCharacterId: e.target.value || undefined })}><option value="">伝えた人物（不明）</option>{project.characters.filter(c => c.id !== id).map(c => <option key={c.id} value={c.id}>{c.name}から</option>)}</select>}
+  </div>;
+};
+
+const KnownByEditor: React.FC<{ project: Project; event: PastEvent; onChange: (event: PastEvent) => void }> = ({ project, event, onChange }) => {
+  const knownBy = event.knownBy ?? event.characterIds.map(characterId => ({ characterId, mode: 'witnessed' as AccessMode }));
+  const set = (characterId: string, access: EventAccess | undefined) => {
+    const rest = knownBy.filter(a => a.characterId !== characterId);
+    onChange({ ...event, knownBy: access ? [...rest, access] : rest });
+  };
+  return <fieldset className="space-y-2"><legend>この出来事を知っている人物</legend>
+    <label className="inline-flex gap-1"><input type="checkbox" checked={!!event.isPublic} onChange={e => onChange({ ...event, isPublic: e.target.checked || undefined })} />周知の事実（全員が知っている）</label>
+    {!event.isPublic && project.characters.map(c => <AccessRow key={c.id} project={project} characterId={c.id} access={knownBy.find(a => a.characterId === c.id)} onChange={a => set(c.id, a)} />)}
+  </fieldset>;
 };

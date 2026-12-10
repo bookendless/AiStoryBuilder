@@ -1,5 +1,5 @@
 import type { Project } from '../../types/project';
-import type { NarrativeDelta, NarrativeExtractionJob, NarrativeField, NarrativeProposal, NarrativeSource, NarrativeState } from '../../types/narrative';
+import type { AccessMode, EventAccess, NarrativeDelta, NarrativeExtractionJob, NarrativeField, NarrativeProposal, NarrativeSource, NarrativeState } from '../../types/narrative';
 import type { NarrativeRunner } from './runner';
 import { applyDelta, deriveNarrativeState, draftHash, emptyDelta, itemsOf, proposalDependency } from './state';
 import { findQuote, normalizeMapped } from './source';
@@ -37,6 +37,7 @@ export function parseNarrativeDelta(raw: string, project: Project, chapterId: st
     return { id: crypto.randomUUID(), source: src, warnings };
   };
   const list = (name: keyof NarrativeDelta): Wire[] => {
+    if (name === 'addEventAccess' && data[name] === undefined) return [];
     if (!Array.isArray(data[name])) throw new Error('4つの配列が必要です');
     return (data[name] as unknown[]).map(object);
   };
@@ -55,9 +56,28 @@ export function parseNarrativeDelta(raw: string, project: Project, chapterId: st
     if (w.operation === 'clear' || state.characters[characterId]?.[field]?.length) base.warnings.push('既存の状態が変更・削除されます。旧値と比較してください');
     delta.characterChanges.push({ ...base, characterId, characterName: optional(w.characterName), field, operation: text(w.operation) as 'set' | 'clear', values });
   }
+  const characterExists = (id: string) => project.characters.some(c => c.id === id);
+  const accessOf = (w: Wire): EventAccess => {
+    const mode = text(w.mode) as AccessMode;
+    if (!['witnessed', 'told', 'inferred'].includes(mode)) throw new Error('知った経路の種別が不正です');
+    const from = optional(w.fromCharacterId);
+    return { characterId: text(w.characterId), mode, ...(from ? { fromCharacterId: from } : {}) };
+  };
   for (const w of list('addEvents')) {
-    keys(w, [...baseKeys, 'description', 'characterIds', 'storyTime']);
-    const event = { ...common(w), description: text(w.description), characterIds: strings(w.characterIds), storyTime: optional(w.storyTime) };
+    keys(w, [...baseKeys, 'description', 'characterIds', 'storyTime', 'knownBy', 'isPublic']);
+    if (w.isPublic !== undefined && typeof w.isPublic !== 'boolean') throw new Error('isPublicは真偽値が必要です');
+    if (w.knownBy !== undefined && !Array.isArray(w.knownBy)) throw new Error('knownByには配列が必要です');
+    const base = common(w);
+    const knownBy: EventAccess[] = [];
+    for (const raw of (w.knownBy as unknown[] | undefined) ?? []) {
+      const a = object(raw); keys(a, ['characterId', 'mode', 'fromCharacterId']);
+      const access = accessOf(a);
+      if (!characterExists(access.characterId)) { base.warnings.push('出来事を知っている人物に未登録の人物が含まれていたため外しました'); continue; }
+      if (access.fromCharacterId && !characterExists(access.fromCharacterId)) delete access.fromCharacterId;
+      if (!knownBy.some(k => k.characterId === access.characterId)) knownBy.push(access);
+    }
+    if (!knownBy.length && w.isPublic !== true) base.warnings.push('この出来事を知っている人物が指定されていません');
+    const event = { ...base, description: text(w.description), characterIds: strings(w.characterIds), storyTime: optional(w.storyTime), knownBy, ...(w.isPublic === true ? { isPublic: true } : {}) };
     if (!state.events.some(e => e.description === event.description && e.source.chapterId === chapterId && e.source.start === event.source.start)) delta.addEvents.push(event);
   }
   const added = new Map<string, string>();
@@ -74,6 +94,20 @@ export function parseNarrativeDelta(raw: string, project: Project, chapterId: st
     const base = common(w); base.warnings.push('回収・再開の根拠を確認してください');
     const id = text(w.requirementId);
     delta.transitionRequirements.push({ ...base, requirementId: added.get(id) ?? id, status: text(w.status) as 'resolved' });
+  }
+  const knownEvents = [...state.events, ...delta.addEvents];
+  for (const w of list('addEventAccess')) {
+    keys(w, [...baseKeys, 'eventId', 'characterId', 'mode', 'fromCharacterId']);
+    const base = common(w);
+    const eventId = text(w.eventId);
+    const access = accessOf(w);
+    const event = knownEvents.find(e => e.id === eventId);
+    // An unknown event or person cannot be applied; drop it rather than fail the whole chunk.
+    if (!event || !characterExists(access.characterId)) continue;
+    if (event.isPublic || event.knownBy?.some(a => a.characterId === access.characterId && a.mode === 'witnessed')) continue;
+    if (access.fromCharacterId && !characterExists(access.fromCharacterId)) delete access.fromCharacterId;
+    if (delta.addEventAccess!.some(x => x.eventId === eventId && x.access.characterId === access.characterId)) continue;
+    delta.addEventAccess!.push({ ...base, eventId, access });
   }
   if (!isDelta(delta)) throw new Error('状態差分の形式が不正です');
   // References can be corrected in the review UI; unknown requirement transitions cannot be applied.
@@ -153,6 +187,7 @@ export async function extractNarrativeDelta(project: Project, chapterId: string,
       }
       total.addEvents.push(...delta.addEvents);
       total.addRequirements.push(...delta.addRequirements); total.transitionRequirements.push(...delta.transitionRequirements);
+      total.addEventAccess!.push(...(delta.addEventAccess ?? []));
     }
     job.status = 'completed'; await options.onCheckpoint(structuredClone(job));
     return { id: crypto.randomUUID(), projectId: project.id, chapterId, draftHash: draftHash(body), basis: initial.fingerprint, dependency: proposalDependency(project, chapterId), delta: total, decisions: Object.fromEntries(itemsOf(total).map(i => [i.id, 'pending'])), createdAt: new Date().toISOString(), warnings: job.warnings };

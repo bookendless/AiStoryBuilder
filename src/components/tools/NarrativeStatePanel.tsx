@@ -6,7 +6,7 @@ import { useAI } from '../../contexts/useAI';
 import { useGeneration } from '../../contexts/useGeneration';
 import { useToast } from '../useToast';
 import type { NarrativeItem, NarrativeProposal, NarrativeSource } from '../../types/narrative';
-import { applyNarrativeProposal, deriveNarrativeState, emptyMemory, FIELD_LABELS, itemsOf, KNOWLEDGE_LABELS, narrativeExtractKey, proposalIsCurrent, selectedDelta, STATUS_LABELS, validateDelta, verifySource } from '../../services/narrative/state';
+import { applyNarrativeProposal, deriveNarrativeState, describeKnownBy, emptyMemory, FIELD_LABELS, itemsOf, KNOWLEDGE_LABELS, narrativeExtractKey, proposalIsCurrent, selectedDelta, STATUS_LABELS, validateDelta, verifySource } from '../../services/narrative/state';
 import { extractAndSaveNarrative } from '../../services/narrative/workflow';
 import { NarrativeItemEditor } from './narrative/NarrativeItemEditor';
 import { narrativeButton, narrativeCard, narrativeInput, narrativeLinkButton, narrativeMuted, narrativePrimaryButton, narrativeWarning } from './narrative/styles';
@@ -78,6 +78,7 @@ export const NarrativeStatePanel: React.FC<NarrativeStatePanelProps> = ({ isOpen
     addEvents: p.delta.addEvents.map(x => x.id === item.id ? item as typeof x : x),
     addRequirements: p.delta.addRequirements.map(x => x.id === item.id ? item as typeof x : x),
     transitionRequirements: p.delta.transitionRequirements.map(x => x.id === item.id ? item as typeof x : x),
+    addEventAccess: (p.delta.addEventAccess ?? []).map(x => x.id === item.id ? item as typeof x : x),
   } }));
   const extract = async () => {
     if (!project || !chapter || running || savingRef.current || extractingRef.current) return;
@@ -161,7 +162,7 @@ export const NarrativeStatePanel: React.FC<NarrativeStatePanelProps> = ({ isOpen
           <h3 className="text-sm font-semibold">{project.characters.find(c => c.id === id)?.name ?? id}</h3>
           {Object.entries(fields).map(([field, values]) => <div key={field} className="text-sm"><span className="text-xs font-medium text-gray-500 dark:text-gray-400">{FIELD_LABELS[field as keyof typeof FIELD_LABELS]}</span>{values.map(v => <p key={v.id}>{v.text} {v.knowledge && `（${KNOWLEDGE_LABELS[v.knowledge]}）`} <button className={narrativeLinkButton} onClick={() => setSource(v.source)}>出典</button></p>)}</div>)}
         </article>)}
-        <div className={`${narrativeCard} space-y-1 text-sm`}><h3 className="text-sm font-semibold mb-1">出来事</h3>{through?.state.events.map(e => <p key={e.id}>{e.description} <button className={narrativeLinkButton} onClick={() => setSource(e.source)}>出典</button></p>)}</div>
+        <div className={`${narrativeCard} space-y-1 text-sm`}><h3 className="text-sm font-semibold mb-1">出来事</h3>{through?.state.events.map(e => <p key={e.id}>{e.description} <span className={narrativeMuted}>（知っている人物: {describeKnownBy(project, e)}）</span> <button className={narrativeLinkButton} onClick={() => setSource(e.source)}>出典</button></p>)}</div>
         <div className={`${narrativeCard} space-y-1 text-sm`}><h3 className="text-sm font-semibold mb-1">約束・未解決事項</h3>{through?.state.requirements.map(r => <p key={r.id}>{r.description}（{STATUS_LABELS[r.status]}） <button className={narrativeLinkButton} onClick={() => setSource(r.resolution ?? r.source)}>出典</button></p>)}</div>
       </section>}
 

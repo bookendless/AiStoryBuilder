@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { BookOpen, Edit3, Trash2, Loader, Sparkles, Calendar, StopCircle, Download } from 'lucide-react';
 import { useAI } from '../../contexts/useAI';
 import { useProject } from '../../contexts/useProject';
@@ -12,6 +12,8 @@ import { useModalNavigation } from '../../hooks/useKeyboardNavigation';
 import { useToast } from '../useToast';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { useOverlayBackHandler } from '../../contexts/useOverlayBackHandler';
+import { derivePerspective } from '../../services/narrative/perspective';
+import { buildPerspectiveMemory, chapterLabel, isScoped, perspectiveLabel } from '../../services/narrative/perspectivePrompt';
 
 interface CharacterDiaryProps {
   isOpen: boolean;
@@ -66,6 +68,13 @@ export const CharacterDiary: React.FC<CharacterDiaryProps> = ({
 
   // 選択されたキャラクターを取得
   const character = currentProject?.characters.find(c => c.id === characterId);
+
+  // 選択中の章（未選択なら最新の章）で、どの時点の記憶で書くかを表示する
+  const previewPerspective = useMemo(() => {
+    if (!isOpen || !currentProject?.narrativeMemory?.enabled || !character) return null;
+    const target = selectedChapterId ?? currentProject.chapters[currentProject.chapters.length - 1]?.id;
+    return target ? derivePerspective(currentProject, character.id, target) : null;
+  }, [isOpen, currentProject, character, selectedChapterId]);
 
   // 日記をローカルストレージから読み込み
   const loadDiaries = useCallback(() => {
@@ -150,9 +159,14 @@ export const CharacterDiary: React.FC<CharacterDiaryProps> = ({
       return;
     }
 
-    const chapter = chapterId
+    const requested = chapterId
       ? currentProject.chapters.find(c => c.id === chapterId)
       : currentProject.chapters[currentProject.chapters.length - 1]; // 最後の章
+    // 物語状態管理がオンなら、その章の終了時点で本人が知っている範囲だけで書く。
+    // 途中の章が未確定なら、確定済みの最後の章の時点まで下げる。
+    const perspective = requested ? derivePerspective(currentProject, character.id, requested.id) : null;
+    const scoped = !!perspective && isScoped(perspective);
+    const chapter = scoped ? currentProject.chapters.find(c => c.id === perspective!.throughChapterId) : requested;
 
     if (!chapter) {
       // モーダルが開いている時のみエラー表示
@@ -171,30 +185,49 @@ export const CharacterDiary: React.FC<CharacterDiaryProps> = ({
     });
 
     try {
-      const chapterSummary = chapter.summary || '章の内容が設定されていません';
-      const chapterDetails = chapter.characters?.join(', ') || '未設定';
-      const chapterSetting = chapter.setting || '未設定';
-      const chapterMood = chapter.mood || '未設定';
-      const chapterEvents = chapter.keyEvents?.join(', ') || '未設定';
+      let prompt: string;
+      if (scoped && perspective) {
+        const { memory, excerpt } = buildPerspectiveMemory(currentProject, perspective);
+        const point = chapterLabel(currentProject, perspective.throughChapterId);
+        prompt = aiService.buildPrompt('character', 'diaryScoped', {
+          characterName: character.name,
+          characterRole: character.role || '未設定',
+          characterAppearance: character.appearance || '未設定',
+          characterPersonality: character.personality || '未設定',
+          characterBackground: character.background || '未設定',
+          characterSpeechStyle: character.speechStyle ? `口調・話し方: ${character.speechStyle}` : '',
+          projectTitle: currentProject.title || '未設定',
+          projectTheme: currentProject.theme || currentProject.projectTheme || '未設定',
+          memoryPoint: `${point}終了`,
+          memoryContext: memory,
+          chapterExcerpt: excerpt ? `【${point}で、あなたが関わった場面の本文（抜粋）】\n${excerpt}` : '',
+        });
+      } else {
+        const chapterSummary = chapter.summary || '章の内容が設定されていません';
+        const chapterDetails = chapter.characters?.join(', ') || '未設定';
+        const chapterSetting = chapter.setting || '未設定';
+        const chapterMood = chapter.mood || '未設定';
+        const chapterEvents = chapter.keyEvents?.join(', ') || '未設定';
 
-      const fullSummary = `【概要】\n${chapterSummary}\n\n【登場キャラクター】\n${chapterDetails}\n\n【設定・場所】\n${chapterSetting}\n\n【雰囲気】\n${chapterMood}\n\n【重要な出来事】\n${chapterEvents}`;
+        const fullSummary = `【概要】\n${chapterSummary}\n\n【登場キャラクター】\n${chapterDetails}\n\n【設定・場所】\n${chapterSetting}\n\n【雰囲気】\n${chapterMood}\n\n【重要な出来事】\n${chapterEvents}`;
 
-      const chapterContent = chapter.draft
-        ? `【章の本文（草案）】\n${chapter.draft.substring(0, 10000)}`
-        : '';
+        const chapterContent = chapter.draft
+          ? `【章の本文（草案）】\n${chapter.draft.substring(0, 10000)}`
+          : '';
 
-      const prompt = aiService.buildPrompt('character', 'diary', {
-        characterName: character.name,
-        characterRole: character.role || '未設定',
-        characterAppearance: character.appearance || '未設定',
-        characterPersonality: character.personality || '未設定',
-        characterBackground: character.background || '未設定',
-        characterSpeechStyle: character.speechStyle ? `口調・話し方: ${character.speechStyle}` : '',
-        projectTitle: currentProject.title || '未設定',
-        projectTheme: currentProject.theme || currentProject.projectTheme || '未設定',
-        chapterSummary: fullSummary,
-        chapterContent: chapterContent,
-      });
+        prompt = aiService.buildPrompt('character', 'diary', {
+          characterName: character.name,
+          characterRole: character.role || '未設定',
+          characterAppearance: character.appearance || '未設定',
+          characterPersonality: character.personality || '未設定',
+          characterBackground: character.background || '未設定',
+          characterSpeechStyle: character.speechStyle ? `口調・話し方: ${character.speechStyle}` : '',
+          projectTitle: currentProject.title || '未設定',
+          projectTheme: currentProject.theme || currentProject.projectTheme || '未設定',
+          chapterSummary: fullSummary,
+          chapterContent: chapterContent,
+        });
+      }
 
       const response = await aiService.generateContent({
         prompt,
@@ -492,6 +525,15 @@ export const CharacterDiary: React.FC<CharacterDiaryProps> = ({
               )}
             </div>
           </div>
+
+          {previewPerspective && currentProject && (
+            <p
+              role="status"
+              className={`mb-3 px-3 py-1.5 rounded-lg text-xs font-['Noto_Sans_JP'] ${isScoped(previewPerspective) ? 'bg-purple-50 text-purple-800 dark:bg-purple-900/30 dark:text-purple-200' : 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200'}`}
+            >
+              {perspectiveLabel(currentProject, previewPerspective).replace('話します', '書きます')}
+            </p>
+          )}
 
           {/* 日記一覧 */}
           <div className="flex-1 overflow-y-auto space-y-4">
