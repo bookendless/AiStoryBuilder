@@ -30,10 +30,27 @@ export interface CharacterChange extends NarrativeItem {
   operation: 'set' | 'clear';
   values: NarrativeValue[];
 }
+/** How a character came to know an event: saw/experienced it, was told, or inferred it. */
+export type AccessMode = 'witnessed' | 'told' | 'inferred';
+export interface EventAccess {
+  characterId: string;
+  mode: AccessMode;
+  /** For 'told': who the character heard it from (optional). */
+  fromCharacterId?: string;
+}
 export interface PastEvent extends NarrativeItem {
   description: string;
   characterIds: string[];
   storyTime?: string;
+  /** Characters who know this event. Undefined on records made before access tracking. */
+  knownBy?: EventAccess[];
+  /** Common knowledge: every character knows it. */
+  isPublic?: boolean;
+}
+/** A character learns about an earlier event in a later chapter. */
+export interface EventAccessChange extends NarrativeItem {
+  eventId: string;
+  access: EventAccess;
 }
 export interface NarrativeRequirement extends NarrativeItem {
   description: string;
@@ -54,6 +71,8 @@ export interface NarrativeDelta {
   addEvents: PastEvent[];
   addRequirements: NarrativeRequirement[];
   transitionRequirements: RequirementTransition[];
+  /** Absent on records made before access tracking. */
+  addEventAccess?: EventAccessChange[];
 }
 export interface ChapterNarrativeRecord {
   chapterId: string;

@@ -1,13 +1,31 @@
 import type { Project } from '../../types/project';
-import type { NarrativeDelta, NarrativeField, NarrativeItem, NarrativeMemory, NarrativeProposal, NarrativeRequirement, NarrativeSource, NarrativeState, NarrativeValue } from '../../types/narrative';
+import type { AccessMode, EventAccess, NarrativeDelta, PastEvent, NarrativeField, NarrativeItem, NarrativeMemory, NarrativeProposal, NarrativeRequirement, NarrativeSource, NarrativeState, NarrativeValue } from '../../types/narrative';
 import { fnv1a64 } from '../rag/hash';
 import { normalizeMapped } from './source';
 
 export const FIELDS: NarrativeField[] = ['location', 'goal', 'relationships', 'knowledge', 'possessions', 'condition'];
 export const FIELD_LABELS: Record<NarrativeField, string> = { location: '現在地', goal: '目標', relationships: '関係', knowledge: '認識', possessions: '所持品', condition: '身体・感情' };
-export const emptyDelta = (): NarrativeDelta => ({ characterChanges: [], addEvents: [], addRequirements: [], transitionRequirements: [] });
+export const emptyDelta = (): NarrativeDelta => ({ characterChanges: [], addEvents: [], addRequirements: [], transitionRequirements: [], addEventAccess: [] });
 export const emptyMemory = (): NarrativeMemory => ({ schemaVersion: 1, enabled: false, revision: 0, records: [], proposals: [], jobs: [] });
-export const itemsOf = (d: NarrativeDelta): NarrativeItem[] => [...d.characterChanges, ...d.addEvents, ...d.addRequirements, ...d.transitionRequirements];
+export const itemsOf = (d: NarrativeDelta): NarrativeItem[] => [...d.characterChanges, ...d.addEvents, ...d.addRequirements, ...d.transitionRequirements, ...(d.addEventAccess ?? [])];
+export const ACCESS_MODES: AccessMode[] = ['witnessed', 'told', 'inferred'];
+export const ACCESS_LABELS: Record<AccessMode, string> = { witnessed: '目撃・体験', told: '伝聞', inferred: '推測' };
+const ACCESS_RANK: Record<AccessMode, number> = { witnessed: 3, told: 2, inferred: 1 };
+/** 「アキ（目撃）、ハル（伝聞: アキから）」のような表示 */
+export function describeKnownBy(project: Project, event: Pick<PastEvent, 'knownBy' | 'isPublic' | 'characterIds'>): string {
+  if (event.isPublic) return '周知の事実';
+  const name = (id?: string) => project.characters.find(c => c.id === id)?.name ?? '不明な人物';
+  if (!event.knownBy) return event.characterIds.length ? `${event.characterIds.map(name).join('、')}（旧データ: 関連人物を目撃者とみなす）` : '未設定';
+  if (!event.knownBy.length) return 'なし';
+  return event.knownBy.map(a => `${name(a.characterId)}（${ACCESS_LABELS[a.mode]}${a.fromCharacterId ? `: ${name(a.fromCharacterId)}から` : ''}）`).join('、');
+}
+/** Merge one access into a list, keeping only the strongest route per character. */
+export function mergeAccess(list: EventAccess[], next: EventAccess): EventAccess[] {
+  const old = list.find(a => a.characterId === next.characterId);
+  if (!old) return [...list, { ...next }];
+  if (ACCESS_RANK[next.mode] <= ACCESS_RANK[old.mode]) return list;
+  return list.map(a => a === old ? { ...next } : a);
+}
 export const draftHash = (text: string): string => 'lf1:' + fnv1a64(text.replace(/\r\n?/g, '\n'));
 const hash = (value: unknown) => fnv1a64(JSON.stringify(value));
 export const settingsHash = (p: Project) => hash([p.characters, p.relationships ?? [], p.worldSettings ?? [], p.glossary ?? [], p.timeline ?? []]);
@@ -38,6 +56,13 @@ export function applyDelta(state: NarrativeState, delta: NarrativeDelta): Narrat
     if (!target) throw new Error('変更対象の約束がありません');
     target.status = change.status;
     target.resolution = change.source;
+  }
+  for (const change of delta.addEventAccess ?? []) {
+    const target = result.events.find(e => e.id === change.eventId);
+    if (!target) throw new Error('対象の出来事がありません');
+    // 旧データ（knownBy なし）は関連人物を目撃者とみなしているので、その人たちを残したまま追記する
+    const seed = target.knownBy ?? (target.isPublic ? [] : target.characterIds.map(characterId => ({ characterId, mode: 'witnessed' as const })));
+    target.knownBy = mergeAccess(seed, change.access);
   }
   return result;
 }
@@ -72,6 +97,14 @@ export function validateDelta(delta: NarrativeDelta, project: Project, state: Na
   }
   for (const item of [...delta.addEvents, ...delta.addRequirements]) {
     if (!item.description.trim() || item.characterIds.some(id => !characterExists(id))) errors.push('出来事/約束の内容または人物が無効です');
+  }
+  const accessValid = (a: EventAccess) => characterExists(a.characterId) && ACCESS_MODES.includes(a.mode) && (!a.fromCharacterId || characterExists(a.fromCharacterId));
+  for (const event of delta.addEvents) {
+    if (event.knownBy?.some(a => !accessValid(a))) errors.push('出来事を知っている人物の指定が無効です');
+    if (event.knownBy && new Set(event.knownBy.map(a => a.characterId)).size !== event.knownBy.length) errors.push('出来事を知っている人物が重複しています');
+  }
+  for (const change of delta.addEventAccess ?? []) {
+    if (!accessValid(change.access)) errors.push('出来事を知った人物の指定が無効です');
   }
   for (const r of delta.addRequirements) {
     if (r.status !== 'open') errors.push('追加する約束は未解決から始めてください');
@@ -114,7 +147,7 @@ export function proposalIsCurrent(project: Project, proposal: NarrativeProposal)
 
 export function selectedDelta(p: NarrativeProposal): NarrativeDelta {
   const accepted = (item: NarrativeItem) => p.decisions[item.id] === 'accept';
-  return { characterChanges: p.delta.characterChanges.filter(accepted), addEvents: p.delta.addEvents.filter(accepted), addRequirements: p.delta.addRequirements.filter(accepted), transitionRequirements: p.delta.transitionRequirements.filter(accepted) };
+  return { characterChanges: p.delta.characterChanges.filter(accepted), addEvents: p.delta.addEvents.filter(accepted), addRequirements: p.delta.addRequirements.filter(accepted), transitionRequirements: p.delta.transitionRequirements.filter(accepted), addEventAccess: (p.delta.addEventAccess ?? []).filter(accepted) };
 }
 export function applyNarrativeProposal(project: Project, proposalId: string): Partial<Project> {
   const memory = project.narrativeMemory;

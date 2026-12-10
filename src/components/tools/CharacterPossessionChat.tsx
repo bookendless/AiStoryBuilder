@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Send, User, StopCircle, Sparkles, Download } from 'lucide-react';
 import { useAI } from '../../contexts/useAI';
 import { useProject } from '../../contexts/useProject';
@@ -10,6 +10,8 @@ import { PossessionMessage } from '../../types/characterPossession';
 import { generateUUID, sanitizeFileName } from '../../utils/securityUtils';
 import { CHARACTER_PROMPT_CAP } from '../../services/prompts/character';
 import { useToast } from '../useToast';
+import { derivePerspective } from '../../services/narrative/perspective';
+import { buildPerspectiveMemory, chapterLabel, isScoped, perspectiveLabel } from '../../services/narrative/perspectivePrompt';
 
 interface CharacterPossessionChatProps {
   isOpen: boolean;
@@ -45,6 +47,16 @@ export const CharacterPossessionChat: React.FC<CharacterPossessionChatProps> = (
 
   // 選択されたキャラクターを取得
   const character = currentProject?.characters.find(c => c.id === characterId);
+
+  // 物語状態管理がオンなら、章を選んでいなくても最後の章の時点で記憶を限定する
+  const memoryEnabled = !!currentProject?.narrativeMemory?.enabled;
+  const effectiveChapterId = selectedChapterId ?? (memoryEnabled ? currentProject?.chapters[currentProject.chapters.length - 1]?.id ?? null : null);
+  const perspective = useMemo(
+    () => (isOpen && currentProject && character && effectiveChapterId ? derivePerspective(currentProject, character.id, effectiveChapterId) : null),
+    [isOpen, currentProject, character, effectiveChapterId]
+  );
+  const scoped = !!perspective && isScoped(perspective);
+  const memoryPoint = scoped ? perspective!.throughChapterId : undefined;
 
   // メッセージが更新されたら自動スクロールとrefの更新
   useEffect(() => {
@@ -147,12 +159,12 @@ export const CharacterPossessionChat: React.FC<CharacterPossessionChatProps> = (
 
   // 章情報を取得してフォーマット
   const getChapterInfo = (): string => {
-    if (!currentProject || !selectedChapterId) return '';
+    if (!currentProject || !effectiveChapterId) return '';
 
-    const chapter = currentProject.chapters.find(c => c.id === selectedChapterId);
+    const chapter = currentProject.chapters.find(c => c.id === effectiveChapterId);
     if (!chapter) return '';
 
-    const chapterIndex = currentProject.chapters.findIndex(c => c.id === selectedChapterId);
+    const chapterIndex = currentProject.chapters.findIndex(c => c.id === effectiveChapterId);
     const chapterTitle = chapter.title || `第${chapterIndex + 1}章`;
     const chapterSummary = chapter.summary || '章の内容が設定されていません';
     const chapterCharacters = chapter.characters?.map(charId => {
@@ -208,6 +220,7 @@ export const CharacterPossessionChat: React.FC<CharacterPossessionChatProps> = (
       role: 'user',
       content: input.trim(),
       timestamp: new Date(),
+      ...(memoryPoint ? { memoryPoint } : {}),
     };
 
     const updatedMessages = [...messages, userMessage];
@@ -227,48 +240,75 @@ export const CharacterPossessionChat: React.FC<CharacterPossessionChatProps> = (
       role: 'character',
       content: '',
       timestamp: new Date(),
+      ...(memoryPoint ? { memoryPoint } : {}),
     };
     setMessages(prev => [...prev, characterMessage]);
 
     try {
       // プロンプトを構築
       const characterRelationships = getCharacterRelationships();
-      const conversationHistory = formatConversationHistory(messages);
-      const chapterInfo = getChapterInfo();
-      // const projectContext = buildProjectContext();
 
       // 口調の指示を構築
       const speechStyleInstruction = character.speechStyle
         ? `「${character.speechStyle}」という口調を完全に再現してください`
         : '標準的な話し方で話してください';
 
-      // 章の本文を取得
-      const chapter = selectedChapterId
-        ? currentProject.chapters.find(c => c.id === selectedChapterId)
-        : null;
-      const chapterContent = chapter?.draft
-        ? `【章の本文（草案）】\n${chapter.draft.substring(0, 10000)}` // コンテキスト長制限を考慮して制限
-        : '';
+      let prompt: string;
+      if (scoped && perspective) {
+        // 記憶の時点が変わる前の会話は、その時点の知識を含みうるので渡さない
+        const samePoint: PossessionMessage[] = [];
+        for (let i = messages.length - 1; i >= 0 && messages[i].memoryPoint === memoryPoint; i--) samePoint.unshift(messages[i]);
+        const { memory, excerpt } = buildPerspectiveMemory(currentProject, perspective);
+        prompt = aiService.buildPrompt('character', 'possessionScoped', {
+          characterName: character.name,
+          characterRole: character.role || '未設定',
+          characterAppearance: character.appearance || '未設定',
+          characterPersonality: character.personality || '未設定',
+          characterBackground: character.background || '未設定',
+          characterSpeechStyle: character.speechStyle ? `口調・話し方: ${character.speechStyle}` : '',
+          projectTitle: currentProject.title || '未設定',
+          projectTheme: currentProject.theme || currentProject.projectTheme || '未設定',
+          projectGenre: (currentProject.mainGenre || currentProject.genre) ? `ジャンル: ${currentProject.mainGenre || currentProject.genre}` : '',
+          memoryPoint: `${chapterLabel(currentProject, perspective.throughChapterId)}終了`,
+          memoryContext: memory,
+          chapterExcerpt: excerpt ? `【${chapterLabel(currentProject, perspective.throughChapterId)}で、あなたが関わった場面の本文（抜粋）】\n${excerpt}` : '',
+          characterRelationships: characterRelationships,
+          conversationHistory: formatConversationHistory(samePoint),
+          speechStyleInstruction: speechStyleInstruction,
+          userMessage: userMessage.content,
+        });
+      } else {
+        const conversationHistory = formatConversationHistory(messages);
+        const chapterInfo = getChapterInfo();
 
-      const prompt = aiService.buildPrompt('character', 'possession', {
-        characterName: character.name,
-        characterRole: character.role || '未設定',
-        characterAppearance: character.appearance || '未設定',
-        characterPersonality: character.personality || '未設定',
-        characterBackground: character.background || '未設定',
-        characterSpeechStyle: character.speechStyle ? `口調・話し方: ${character.speechStyle}` : '',
-        projectTitle: currentProject.title || '未設定',
-        projectTheme: currentProject.theme || currentProject.projectTheme || '未設定',
-        projectGenre: (currentProject.mainGenre || currentProject.genre) ? `ジャンル: ${currentProject.mainGenre || currentProject.genre}` : '',
-        plotTheme: currentProject.plot?.theme ? `プロットテーマ: ${currentProject.plot.theme}` : '',
-        plotSetting: currentProject.plot?.setting ? `舞台設定: ${currentProject.plot.setting}` : '',
-        characterRelationships: characterRelationships,
-        conversationHistory: conversationHistory,
-        speechStyleInstruction: speechStyleInstruction,
-        chapterInfo: chapterInfo,
-        chapterContent: chapterContent,
-        userMessage: userMessage.content,
-      });
+        // 章の本文を取得
+        const chapter = effectiveChapterId
+          ? currentProject.chapters.find(c => c.id === effectiveChapterId)
+          : null;
+        const chapterContent = chapter?.draft
+          ? `【章の本文（草案）】\n${chapter.draft.substring(0, 10000)}` // コンテキスト長制限を考慮して制限
+          : '';
+
+        prompt = aiService.buildPrompt('character', 'possession', {
+          characterName: character.name,
+          characterRole: character.role || '未設定',
+          characterAppearance: character.appearance || '未設定',
+          characterPersonality: character.personality || '未設定',
+          characterBackground: character.background || '未設定',
+          characterSpeechStyle: character.speechStyle ? `口調・話し方: ${character.speechStyle}` : '',
+          projectTitle: currentProject.title || '未設定',
+          projectTheme: currentProject.theme || currentProject.projectTheme || '未設定',
+          projectGenre: (currentProject.mainGenre || currentProject.genre) ? `ジャンル: ${currentProject.mainGenre || currentProject.genre}` : '',
+          plotTheme: currentProject.plot?.theme ? `プロットテーマ: ${currentProject.plot.theme}` : '',
+          plotSetting: currentProject.plot?.setting ? `舞台設定: ${currentProject.plot.setting}` : '',
+          characterRelationships: characterRelationships,
+          conversationHistory: conversationHistory,
+          speechStyleInstruction: speechStyleInstruction,
+          chapterInfo: chapterInfo,
+          chapterContent: chapterContent,
+          userMessage: userMessage.content,
+        });
+      }
 
       let accumulatedContent = '';
 
@@ -481,14 +521,14 @@ export const CharacterPossessionChat: React.FC<CharacterPossessionChatProps> = (
           {currentProject && currentProject.chapters.length > 0 && (
             <div className="flex items-center space-x-2 flex-1 min-w-0">
               <select
-                value={selectedChapterId || ''}
+                value={effectiveChapterId || ''}
                 onChange={(e) => {
                   setSelectedChapterId(e.target.value || null);
                 }}
                 disabled={isLoading || !isConfigured}
                 className="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white disabled:opacity-50 disabled:cursor-not-allowed font-['Noto_Sans_JP'] text-sm"
               >
-                <option value="">章を選択（任意）...</option>
+                {!memoryEnabled && <option value="">章を選択（任意）...</option>}
                 {currentProject.chapters.map((chapter, index) => (
                   <option key={chapter.id} value={chapter.id}>
                     第{index + 1}章: {chapter.title}
@@ -508,6 +548,15 @@ export const CharacterPossessionChat: React.FC<CharacterPossessionChatProps> = (
             </div>
           )}
         </div>
+
+        {perspective && (
+          <p
+            role="status"
+            className={`mx-2 mb-2 px-3 py-1.5 rounded-lg text-xs font-['Noto_Sans_JP'] ${scoped ? 'bg-purple-50 text-purple-800 dark:bg-purple-900/30 dark:text-purple-200' : 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200'}`}
+          >
+            {perspectiveLabel(currentProject!, perspective)}
+          </p>
+        )}
 
         {/* メッセージエリア */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -531,9 +580,14 @@ export const CharacterPossessionChat: React.FC<CharacterPossessionChatProps> = (
             </div>
           )}
 
-          {messages.map((message) => (
+          {messages.map((message, index) => (
+            <React.Fragment key={message.id}>
+            {message.memoryPoint && message.memoryPoint !== messages[index - 1]?.memoryPoint && (
+              <div className="text-center text-xs text-gray-400 dark:text-gray-500 font-['Noto_Sans_JP']">
+                ―― ここから{chapterLabel(currentProject!, message.memoryPoint) || '別の章'}終了時点の記憶 ――
+              </div>
+            )}
             <div
-              key={message.id}
               className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               <div
@@ -592,6 +646,7 @@ export const CharacterPossessionChat: React.FC<CharacterPossessionChatProps> = (
                 </div>
               </div>
             </div>
+            </React.Fragment>
           ))}
 
           <div ref={messagesEndRef} />
