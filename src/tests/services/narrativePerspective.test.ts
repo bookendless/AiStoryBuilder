@@ -41,6 +41,13 @@ describe('event access in narrative state', () => {
     expect(state.events[0].knownBy).toEqual([{ characterId: 'a', mode: 'witnessed' }, { characterId: 'b', mode: 'witnessed', fromCharacterId: 'a' }]);
     expect(() => applyDelta(state, { ...emptyDelta(), addEventAccess: [{ ...learn('c', 'told').addEventAccess![0], eventId: 'missing' }] })).toThrow();
   });
+  it('keeps legacy witnesses when someone later learns an old event', () => {
+    const p = cast();
+    let state = applyDelta(emptyState(), events(event(p, 'c1', 'e1', '鍵の受け渡し', undefined, { characterIds: ['a'] })));
+    state = applyDelta(state, { ...emptyDelta(), addEventAccess: [{ id: 'l', source: source(p, 'c2'), warnings: [], eventId: 'e1', access: { characterId: 'b', mode: 'told' } }] });
+    expect(accessFor(state.events[0], 'a')).toEqual({ mode: 'witnessed' });
+    expect(accessFor(state.events[0], 'b')).toEqual({ mode: 'told' });
+  });
   it('rejects unknown people and duplicate entries in knownBy', () => {
     const p = cast();
     expect(validateDelta(events(event(p, 'c1', 'e1', 'x', [{ characterId: 'zz', mode: 'witnessed' }])), p, emptyState(), 'c1').join()).toContain('無効');
@@ -167,5 +174,15 @@ describe('perspective-bounded memory', () => {
     const { excerpt } = buildPerspectiveMemory(p, derivePerspective(p, 'a', 'c1'));
     expect(excerpt).toContain('アキは鍵を受け取った。');
     expect(excerpt).not.toContain('真相');
+  });
+  it('does not pull an adjacent unseen sentence into the excerpt', () => {
+    let p = cast();
+    p.chapters[0].draft = '港は静かだった。アキは鍵を受け取った。そのころミオは証拠を隠した。';
+    p = accept(p, 'c1', events(
+      { ...event(p, 'c1', 'k', '鍵', [{ characterId: 'a', mode: 'witnessed' }]), source: source(p, 'c1', '鍵を受け取った') },
+      { ...event(p, 'c1', 'h', '証拠隠し', [{ characterId: 'c', mode: 'witnessed' }]), source: source(p, 'c1', 'そのころミオは証拠を隠した。') },
+    ));
+    const { excerpt } = buildPerspectiveMemory(p, derivePerspective(p, 'a', 'c1'));
+    expect(excerpt).toBe('アキは鍵を受け取った。');
   });
 });

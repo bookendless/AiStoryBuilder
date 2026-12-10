@@ -60,7 +60,9 @@ export function applyDelta(state: NarrativeState, delta: NarrativeDelta): Narrat
   for (const change of delta.addEventAccess ?? []) {
     const target = result.events.find(e => e.id === change.eventId);
     if (!target) throw new Error('対象の出来事がありません');
-    target.knownBy = mergeAccess(target.knownBy ?? [], change.access);
+    // 旧データ（knownBy なし）は関連人物を目撃者とみなしているので、その人たちを残したまま追記する
+    const seed = target.knownBy ?? (target.isPublic ? [] : target.characterIds.map(characterId => ({ characterId, mode: 'witnessed' as const })));
+    target.knownBy = mergeAccess(seed, change.access);
   }
   return result;
 }

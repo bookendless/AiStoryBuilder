@@ -13,7 +13,9 @@ import type { Perspective, PerspectiveEvent, PerspectiveMode } from './perspecti
 export const PERSPECTIVE_MEMORY_BUDGET = 10000;
 /** 選んだ章の本文から切り出す抜粋の上限 */
 export const PERSPECTIVE_EXCERPT_BUDGET = 4000;
-const EXCERPT_RADIUS = 300;
+/** 引用を含む文の範囲まで広げるときの、引用の前後それぞれの上限 */
+const SENTENCE_REACH = 100;
+const SENTENCE_END = /[。！？!?\n」]/;
 const QUOTE_LIMIT = 120;
 
 const STATE_FIELDS: Array<[NarrativeField, string]> = [['location', '現在地'], ['goal', '目標'], ['condition', '身体・感情'], ['possessions', '所持品'], ['relationships', '関係']];
@@ -79,7 +81,19 @@ function memoryText(project: Project, p: Perspective, events: PerspectiveEvent[]
   return sections.join('\n\n');
 }
 
-/** 本人が目撃した出来事・本人の状態の出典の周辺を、選んだ章の本文から切り出す */
+/**
+ * 引用を、それを含む文の切れ目まで広げる。前後の別の文は含めない
+ * （隣の文に本人がいない場面が書かれていることがあるため）。
+ */
+function sentenceSpan(body: string, start: number, end: number): [number, number] {
+  let s = start;
+  while (s > 0 && start - s < SENTENCE_REACH && !SENTENCE_END.test(body[s - 1])) s--;
+  let e = end;
+  while (e < body.length && e - end < SENTENCE_REACH && !SENTENCE_END.test(body[e - 1] ?? '')) e++;
+  return [s, e];
+}
+
+/** 本人が目撃した出来事・本人の状態の出典を含む文だけを、選んだ章の本文から切り出す */
 function buildExcerpt(project: Project, p: Perspective, budget: number): string {
   if (p.throughChapterId !== p.requestedChapterId) return '';
   const chapter = project.chapters.find(c => c.id === p.requestedChapterId);
@@ -93,7 +107,7 @@ function buildExcerpt(project: Project, p: Perspective, budget: number): string 
     for (const v of values ?? []) if (v.source.chapterId === chapter!.id && v.source.kind === 'text') spans.push([v.source.start, v.source.end]);
   }
   if (!spans.length) return '';
-  const windows = spans.map(([s, e]) => [Math.max(0, s - EXCERPT_RADIUS), Math.min(body.length, e + EXCERPT_RADIUS)] as [number, number]).sort((a, b) => a[0] - b[0]);
+  const windows = spans.map(([s, e]) => sentenceSpan(body, s, e)).sort((a, b) => a[0] - b[0]);
   const merged: Array<[number, number]> = [];
   for (const w of windows) {
     const last = merged[merged.length - 1];
