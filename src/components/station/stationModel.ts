@@ -9,6 +9,7 @@
 import type { Step } from '../../types/common';
 import type { Project } from '../../types/project/project';
 import type { FeatureKey } from '../../constants/features';
+import { boardIssues } from './chapterBoardModel';
 
 // ---------------------------------------------------------------------------
 // 駅
@@ -328,6 +329,11 @@ export function gateChecks(key: StationKey, p: Project): GateCheck[] {
       const noSummary = p.chapters.filter(ch => !filled(ch.summary)).length;
       c(n > 0, `${n}章ある`, '章がまだない', { step: 'chapter' });
       if (n > 0) c(noSummary === 0, '全章に概要が入っている', `${n}章のうち${noSummary}章の概要が未入力`, { step: 'chapter' });
+      const { emptyStages, undecided } = boardIssues(p);
+      if (n > 0 && p.plot.structure) {
+        c(emptyStages.length === 0, '構成のすべての段階に章がある', `章がない段階がある（「${emptyStages.map(st => st.label).join('」「')}」）`, { step: 'chapter' });
+        if (undecided.length) checks.push({ status: 'todo', text: `${undecided.length}章の段階が未定`, step: 'chapter' });
+      }
       const fs = p.foreshadowings ?? [];
       if (fs.length) {
         const un = unplannedForeshadowings(p).length;

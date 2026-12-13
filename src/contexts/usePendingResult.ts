@@ -26,6 +26,21 @@ export interface PendingResult {
   creativePoints?: CreativePoint[];
   /** 別案再生成ハンドラ（Phase C）。選択した複数別案をまとめて1回再実行する */
   onRegenerateWithSelections?: (selections: CreativePointSelection[]) => void | Promise<void>;
+  /** 新UIの章立ての絵コンテで、盤の上に並べて比べられる章立て案 */
+  boardPlan?: BoardPlanChapter[];
+}
+
+/** 章立て案の1章。stage は構成の段階キー（決まらなければ空文字） */
+export interface BoardPlanChapter {
+  title: string;
+  summary: string;
+  stage: string;
+  setting?: string;
+  mood?: string;
+  keyEvents?: string[];
+  characters?: string[];
+  knowledge?: string;
+  foreshadowing?: string;
 }
 
 export interface ProposeResultInput {
@@ -39,6 +54,7 @@ export interface ProposeResultInput {
   applySuccessMessage?: string;
   creativePoints?: CreativePoint[];
   onRegenerateWithSelections?: (selections: CreativePointSelection[]) => void | Promise<void>;
+  boardPlan?: BoardPlanChapter[];
 }
 
 export interface PendingResultContextType {

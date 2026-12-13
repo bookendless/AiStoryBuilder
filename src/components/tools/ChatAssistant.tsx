@@ -25,11 +25,13 @@ interface ChatAssistantProps {
   situation?: string;
   /** 開いたらすぐ送る質問。id が変わるたびに1回送る */
   ask?: { id: number; text: string };
+  /** ask を送ったら呼ぶ。呼び出し側は ask を消し、開き直したときに同じ質問を送り直さないようにする */
+  onAskConsumed?: (id: number) => void;
   /** 新UIで上に並べる、駅ごとの定番の頼みごと */
   quickAsks?: { label: string; text: string }[];
 }
 
-export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose, inline = false, situation, ask, quickAsks }) => {
+export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose, inline = false, situation, ask, onAskConsumed, quickAsks }) => {
   const { modalRef } = useModalNavigation({
     isOpen: isOpen && !inline,
     onClose,
@@ -369,9 +371,12 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose, i
   const sendRef = useRef(handleSend);
   sendRef.current = handleSend;
   const lastAskId = useRef<number | null>(null);
+  const onAskConsumedRef = useRef(onAskConsumed);
+  onAskConsumedRef.current = onAskConsumed;
   useEffect(() => {
     if (!ask || !isOpen || lastAskId.current === ask.id) return;
     lastAskId.current = ask.id;
+    onAskConsumedRef.current?.(ask.id);
     void sendRef.current(ask.text);
   }, [ask, isOpen]);
 

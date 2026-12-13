@@ -27,6 +27,12 @@ export interface Chapter {
     foreshadowing?: string;
     foreshadowingRefs?: string[]; // 関連伏線IDのリスト
     /**
+     * 構成のどの段階に当たるか（新UIの章立ての絵コンテ）。値は構成の項目名
+     * （起承転結なら 'ki' | 'sho' | 'ten' | 'ketsu'、三幕なら 'act1' など）。
+     * 構成の枠組みを変えると合わない値が残るが、消さずに「段階未定」として扱う。
+     */
+    stage?: string;
+    /**
      * summary を確定した時点の draft のハッシュ。現在の draft のハッシュと一致しなければ
      * 「あらすじが本文より古い」と判定する（services/summary/freshness.ts）。
      * 機械抽出の暫定あらすじや履歴復元のように「現在の本文から作られていない」ことが

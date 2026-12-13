@@ -599,7 +599,7 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
                       <div className="px-3 pt-3"><PendingTray /></div>
                       <StationToolsPanel
                         currentStep={currentStep}
-                        assistContent={currentStep === 'draft' ? null : renderAssistContent()}
+                        assistContent={currentStep === 'draft' || currentStep === 'chapter' ? null : renderAssistContent()}
                         featureFlags={featureFlags}
                         onOpenTool={openTool}
                         onNudgeAction={(action: NudgeAction) => {
@@ -625,6 +625,7 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
                       situation={describeSituation(station, selection, currentProject, draftChapterTitle)}
                       quickAsks={quickAsksFor(station, selection, currentProject)}
                       ask={ask ?? undefined}
+                      onAskConsumed={(id) => setAsk(cur => (cur?.id === id ? null : cur))}
                     />
                   )}
                   {companionMode === 'memo' && (

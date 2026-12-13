@@ -18,6 +18,11 @@ export function describeSelection(sel: StationSelection, project: Project | null
     const c = project?.characters.find(x => x.id === sel.id);
     return `人物：${c?.name || '名前なし'}`;
   }
+  if (sel.kind === 'chapter') {
+    const i = project?.chapters.findIndex(x => x.id === sel.id) ?? -1;
+    const c = i >= 0 ? project?.chapters[i] : undefined;
+    return c ? `第${i + 1}章「${c.title || '無題'}」` : '章（見つかりません）';
+  }
   const t = sel.text.replace(/\s+/g, ' ');
   return `文：「${t.length > 24 ? `${t.slice(0, 24)}…` : t}」`;
 }
@@ -66,6 +71,14 @@ export function quickAsksFor(station: Station | null, sel: StationSelection, pro
     const name = project?.characters.find(c => c.id === sel.id)?.name;
     if (name) return [{ label: `${name}について`, text: `${name}の描写で足りない所や、掘り下げられる所を教えてください。` }, ...base];
   }
+  if (sel?.kind === 'chapter') {
+    const label = describeSelection(sel, project);
+    return [
+      { label: 'この章の役割は？', text: `${label}は物語の中でどんな役割を果たしていますか。弱ければ強める案もください。` },
+      { label: '分けるべき？', text: `${label}は1章のままでよいか、分けるか前後とまとめるべきか考えてください。` },
+      ...base,
+    ];
+  }
   return base;
 }
 
@@ -76,6 +89,10 @@ export function describeSituation(station: Station | null, sel: StationSelection
   if (chapterTitle) lines.push(`開いている章：${chapterTitle}`);
   if (sel?.kind === 'character') lines.push(`選んでいる人物：${describeSelection(sel, project).replace(/^人物：/, '')}`);
   if (sel?.kind === 'text') lines.push(`選んでいる本文：\n${sel.text.slice(0, 600)}`);
+  if (sel?.kind === 'chapter') {
+    const c = project?.chapters.find(x => x.id === sel.id);
+    if (c) lines.push(`選んでいる章：${describeSelection(sel, project)}\n概要：${c.summary || '（空）'}`);
+  }
   return lines.join('\n');
 }
 
