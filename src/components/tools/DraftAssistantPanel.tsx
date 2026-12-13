@@ -89,6 +89,9 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
         return null;
     });
 
+    // 執筆の駅からの頼みごとで作業中の章（この間は外からの章切り替えを受け付けない）
+    const chapterLockRef = useRef<string | null>(null);
+
     // 折りたたみ状態
     const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['generate', 'narrative', 'improve']));
     const tabbed = layout === 'tabs';
@@ -582,6 +585,9 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
             const customEvent = e as CustomEvent<{ chapterId: string; projectId: string; source?: string }>;
             // 自分が発火したイベントは無視
             if (customEvent.detail.source === 'draftAssistantPanel') return;
+            // 執筆の駅からの頼みごとで章を固定している間は、別の章へ引き戻されないようにする
+            const locked = chapterLockRef.current;
+            if (locked && customEvent.detail.chapterId !== locked) return;
 
             if (customEvent.detail.projectId === currentProject.id && customEvent.detail.chapterId !== selectedChapterId) {
                 setSelectedChapterId(customEvent.detail.chapterId);
@@ -890,13 +896,23 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
         });
     }, [currentChapter]);
     const waitForChapter = useCallback(async (chapterId: string) => {
-        if (latestRef.current.currentChapter?.id === chapterId) return;
-        const ready = new Promise<void>((resolve, reject) => {
-            chapterWaitersRef.current.push({ id: chapterId, resolve });
-            window.setTimeout(() => reject(new Error('章を切り替えられませんでした')), 8000);
-        });
-        await latestRef.current.handleChapterChange(chapterId);
-        await ready;
+        chapterLockRef.current = chapterId;
+        if (latestRef.current.currentChapter?.id !== chapterId) {
+            const ready = new Promise<void>((resolve, reject) => {
+                chapterWaitersRef.current.push({ id: chapterId, resolve });
+                window.setTimeout(() => reject(new Error('章を切り替えられませんでした')), 8000);
+            });
+            await latestRef.current.handleChapterChange(chapterId);
+            await ready;
+        }
+        // 切り替えの途中で別の章に戻された場合は、違う章に書き込まないよう止める
+        if (latestRef.current.currentChapter?.id !== chapterId || latestRef.current.selectedChapterId !== chapterId) {
+            throw new Error('章を切り替えられなかったため止めました');
+        }
+    }, []);
+    // 頼みごとを章を固定したまま実行し、終わったら固定を外す
+    const withChapterLock = useCallback(async <T,>(run: () => Promise<T>): Promise<T> => {
+        try { return await run(); } finally { chapterLockRef.current = null; }
     }, []);
     const bulkStopRef = useRef(false);
 
@@ -914,13 +930,14 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
             }
             bulkStopRef.current = false;
             setBulkProgress({ ids, done: [], current: null, running: true, stopping: false });
-            try {
+            await withChapterLock(async () => { try {
                 for (const id of ids) {
                     if (bulkStopRef.current) break;
                     setBulkProgress(prev => ({ ...prev, current: id }));
                     await waitForChapter(id);
                     const before = getCurrentProject()?.chapters.find(c => c.id === id)?.draft ?? '';
                     const pendingBefore = latestRef.current.pendingCount;
+                    if (bulkStopRef.current) break;
                     await withoutAutoOpen(() => latestRef.current.handleAIGenerate());
                     // 生成側は失敗をトーストで知らせて戻るので、本文か受け取り箱が増えたかで成否を見る
                     // 受け取り箱の数は描き直しのあとで増えるので、少しだけ待って確かめる
@@ -937,13 +954,15 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                 setBulkProgress(prev => ({ ...prev, current: null, error: error instanceof Error ? error.message : '一括下書きを続けられませんでした' }));
             } finally {
                 setBulkProgress(prev => ({ ...prev, running: false, stopping: false, current: null }));
-            }
+            } });
         };
 
         const runRewrite = async (cmd: Extract<DraftCommand, { action: 'rewrite' }>) => {
             const L0 = latestRef.current;
             if (!L0.isConfigured) { showError('AI設定が必要です。ヘッダーのAI設定ボタンから設定してください。'); return; }
-            if (L0.selectedChapterId !== cmd.chapterId) await waitForChapter(cmd.chapterId);
+            try { await waitForChapter(cmd.chapterId); }
+            catch (error) { chapterLockRef.current = null; showError(error instanceof Error ? error.message : '章を切り替えられませんでした'); return; }
+            chapterLockRef.current = null;
             const L = latestRef.current;
             const base = L.draft;
             if (!L.currentProject || !L.currentChapter || base.slice(cmd.start, cmd.end) !== cmd.text) {
@@ -989,9 +1008,11 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                 case 'continue':
                     void (async () => {
                         try {
-                            await waitForChapter(cmd.chapterId);
-                            const L = latestRef.current;
-                            await withoutAutoOpen(() => (cmd.action === 'generate' ? L.handleAIGenerate() : L.handleContinueGeneration()));
+                            await withChapterLock(async () => {
+                                await waitForChapter(cmd.chapterId);
+                                const L = latestRef.current;
+                                await withoutAutoOpen(() => (cmd.action === 'generate' ? L.handleAIGenerate() : L.handleContinueGeneration()));
+                            });
                         } catch (error) {
                             showError(error instanceof Error ? error.message : 'AI生成を始められませんでした');
                         }
@@ -1011,7 +1032,7 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
         };
         window.addEventListener(DRAFT_COMMAND_EVENT, handler);
         return () => window.removeEventListener(DRAFT_COMMAND_EVENT, handler);
-    }, [waitForChapter, getCurrentProject, showError, showWarning]);
+    }, [waitForChapter, withChapterLock, getCurrentProject, showError, showWarning]);
 
     if (!currentProject) return null;
 

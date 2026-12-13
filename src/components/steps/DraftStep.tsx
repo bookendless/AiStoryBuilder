@@ -260,16 +260,19 @@ export const DraftStep: React.FC<DraftStepProps> = ({ onNavigateToStep }) => {
 
   // テキスト選択機能は削除され、AI機能はToolsSidebarに移行
 
+  // 章が変わったときだけ知らせる。作品の中身が変わるたび（保存・生成中の書き込み）に
+  // 古い章を知らせ直すと、AIパネルが別の章へ切り替えている途中で引き戻されてしまう
+  const syncProjectId = currentProject?.id;
   useEffect(() => {
     setIsChapterInfoCollapsed(false);
 
     // sessionStorageに保存してDraftAssistantPanelと同期
-    if (currentProject && selectedChapter) {
-      sessionStorage.setItem(`draftSelectedChapter_${currentProject.id}`, selectedChapter);
+    if (syncProjectId && selectedChapter) {
+      sessionStorage.setItem(`draftSelectedChapter_${syncProjectId}`, selectedChapter);
       // CustomEventを発火してDraftAssistantPanelに通知
-      window.dispatchEvent(new CustomEvent('draftChapterSelected', { detail: { chapterId: selectedChapter, projectId: currentProject.id, source: 'draftStep' } }));
+      window.dispatchEvent(new CustomEvent('draftChapterSelected', { detail: { chapterId: selectedChapter, projectId: syncProjectId, source: 'draftStep' } }));
     }
-  }, [selectedChapter, currentProject]);
+  }, [selectedChapter, syncProjectId]);
 
   // 初期化時にsessionStorageから読み込む
   useEffect(() => {

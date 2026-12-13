@@ -38,7 +38,7 @@ export const ChapterRail: React.FC<RailProps> = ({ project, selectedId, states, 
             const generating = bulk.running && bulk.current === c.id;
             return (
               <li key={c.id} className="flex-none">
-                <button
+                <button data-chapter-id={c.id}
                   type="button"
                   onClick={() => onSelect(c.id)}
                   aria-current={on ? 'true' : undefined}
