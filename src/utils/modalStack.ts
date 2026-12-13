@@ -75,3 +75,8 @@ export function getFocusableElements(container: HTMLElement): HTMLElement[] {
     (el) => !el.hasAttribute('disabled') && !el.hasAttribute('aria-hidden')
   );
 }
+
+/** 開いているモーダルがあるか（横に並べて開いた資料が Escape を受け取ってよいかの判定に使う） */
+export function hasOpenModalLayers(): boolean {
+  return layers.length > 0;
+}

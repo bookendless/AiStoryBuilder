@@ -214,7 +214,8 @@ export const useModalNavigation = (options: {
       if (!managed) openModalLayer(ownLayer, parentLayer);
       previousActiveElement.current = document.activeElement as HTMLElement;
       document.addEventListener('keydown', trapFocus);
-      document.body.style.overflow = 'hidden';
+      // 資料棚に横並びで開いた Modal（data-docked）は本文のスクロールを止めない
+      if (modalRef.current?.dataset.docked !== 'true') document.body.style.overflow = 'hidden';
       
       // モーダル内の最初の要素にフォーカス（初回のみ）。Modal に渡していれば Modal が行う
       if (!managed && !hasInitialFocused.current) {

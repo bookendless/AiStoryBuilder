@@ -43,7 +43,7 @@ import { CharacterPossessionChat } from './tools/CharacterPossessionChat';
 import { CharacterDiary } from './tools/CharacterDiary';
 import { useNewUi } from '../constants/newUi';
 import { StationToolsPanel } from './station/StationToolsPanel';
-import { OPEN_TOOL_EVENT, ToolId } from './station/stationModel';
+import { OPEN_TOOL_EVENT, ToolId, isDockable, canDock, requestOpenShelf } from './station/stationModel';
 
 // ツールボタンコンポーネント（メモ化）
 interface ToolButtonProps {
@@ -295,6 +295,11 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
   ];
 
   const openTool = (tool: ToolId, characterId?: string) => {
+    // 新UIの広い画面では、資料は資料棚に並べて開く
+    if (newUi && isDockable(tool) && canDock()) {
+      requestOpenShelf(tool);
+      return;
+    }
     switch (tool) {
       case 'imageBoard': setShowImageBoard(true); break;
       case 'worldSettings': setShowWorldSettings(true); break;

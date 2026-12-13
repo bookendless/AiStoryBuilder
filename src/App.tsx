@@ -32,6 +32,7 @@ import { useGlobalShortcuts } from './hooks/useKeyboardNavigation';
 import { useErrorHandler } from './hooks/useErrorHandler';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import { RouteNav } from './components/station/RouteNav';
+import { ShelfDock } from './components/station/ShelfDock';
 import { useNewUi } from './constants/newUi';
 import { Onboarding } from './components/Onboarding';
 import { MobileMenu } from './components/MobileMenu';
@@ -261,6 +262,7 @@ const AppContent: React.FC = () => {
   const [showRecoveryDialog, setShowRecoveryDialog] = useState(false);
   // 新UI（路線図ナビ＋駅ごとの道具パネル）。既定オフ・ヘッダーのメニューから切り替え
   const [newUi] = useNewUi();
+  const toolsCollapsedBeforeShelf = useRef<boolean | null>(null);
 
   // 新UIでは右パネルが道具の入口なので、切り替えた時点で開いておく
   useEffect(() => {
@@ -560,6 +562,22 @@ const AppContent: React.FC = () => {
                   }
                 }}
               />
+
+              {/* 新UIの資料棚（広い画面のみ） */}
+              {newUi && currentStep !== 'home' && (
+                <ShelfDock
+                  onOpenChange={(open) => {
+                    // 資料を開いている間は右パネルを畳んで本文の幅を確保し、閉じたら元に戻す
+                    if (open) {
+                      toolsCollapsedBeforeShelf.current = isToolsSidebarCollapsed;
+                      setIsToolsSidebarCollapsed(true);
+                    } else if (toolsCollapsedBeforeShelf.current !== null) {
+                      setIsToolsSidebarCollapsed(toolsCollapsedBeforeShelf.current);
+                      toolsCollapsedBeforeShelf.current = null;
+                    }
+                  }}
+                />
+              )}
 
               <div className={`flex-1 min-w-0 overflow-hidden transition-all duration-300 ${currentStep === 'home'
                 ? 'ml-0'

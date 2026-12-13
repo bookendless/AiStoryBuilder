@@ -64,7 +64,7 @@ export const RouteNav: React.FC<RouteNavProps> = ({ currentStep, onStepChange })
             const isDone = curIdx >= 0 && i < curIdx;
             const badge = stationBadge(s.key, currentProject);
             return (
-              <li key={s.key} className="relative flex-1 min-w-[76px]">
+              <li key={s.key} className="relative flex-1 min-w-[64px]">
                 {i > 0 && (
                   <span
                     aria-hidden="true"
@@ -105,23 +105,6 @@ export const RouteNav: React.FC<RouteNavProps> = ({ currentStep, onStepChange })
           })}
         </ol>
 
-        {current?.key === 'finish' && (
-          <div className="flex-none hidden sm:flex rounded-lg bg-usuzumi-100 dark:bg-usuzumi-700 p-1" role="tablist" aria-label="仕上げ">
-            {(['review', 'export'] as Step[]).map(st => (
-              <button
-                key={st}
-                type="button"
-                role="tab"
-                aria-selected={currentStep === st}
-                onClick={() => onStepChange(st)}
-                className={`px-3 py-1.5 rounded-md text-sm font-['Noto_Sans_JP'] ${currentStep === st ? 'bg-white dark:bg-sumi-800 shadow-sm font-bold' : 'text-sumi-600 dark:text-usuzumi-300'}`}
-              >
-                {st === 'review' ? '分析' : '書き出し'}
-              </button>
-            ))}
-          </div>
-        )}
-
         {next && currentProject && (
           <button
             type="button"
@@ -134,22 +117,6 @@ export const RouteNav: React.FC<RouteNavProps> = ({ currentStep, onStepChange })
           </button>
         )}
       </div>
-
-      {/* 狭い画面では仕上げ駅の切り替えを2段目に出す */}
-      {current?.key === 'finish' && (
-        <div className="sm:hidden flex gap-2 px-4 pb-2">
-          {(['review', 'export'] as Step[]).map(st => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => onStepChange(st)}
-              className={`flex-1 px-3 py-1.5 rounded-md text-sm ${currentStep === st ? 'bg-ai-600 text-white' : 'bg-usuzumi-100 dark:bg-usuzumi-700'}`}
-            >
-              {st === 'review' ? '分析' : '書き出し'}
-            </button>
-          ))}
-        </div>
-      )}
 
       {current && next && currentProject && (
         <StationGateDialog

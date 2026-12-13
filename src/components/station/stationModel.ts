@@ -14,13 +14,13 @@ import type { FeatureKey } from '../../constants/features';
 // 駅
 // ---------------------------------------------------------------------------
 
-export type StationKey = 'plot1' | 'character' | 'plot2' | 'synopsis' | 'chapter' | 'draft' | 'finish';
+export type StationKey = 'plot1' | 'character' | 'plot2' | 'synopsis' | 'chapter' | 'draft' | 'review' | 'export';
 
 export interface Station {
   key: StationKey;
   label: string;
   description: string;
-  /** この駅に属するステップ。仕上げ駅は分析とエクスポートの2つ */
+  /** この駅に属するステップ */
   steps: Step[];
   /** 路線の色（tailwind の色名ではなく実際の色。線と丸に使う） */
   color: string;
@@ -33,7 +33,8 @@ export const STATIONS: Station[] = [
   { key: 'synopsis', label: 'あらすじ', description: '流れを文章にする', steps: ['synopsis'], color: '#2f8fd8' },
   { key: 'chapter', label: '章立て', description: '章に割り振る', steps: ['chapter'], color: '#13a3a3' },
   { key: 'draft', label: '執筆', description: '本文を書く', steps: ['draft'], color: '#2e9e5b' },
-  { key: 'finish', label: '仕上げ', description: '点検して書き出す', steps: ['review', 'export'], color: '#d9831f' },
+  { key: 'review', label: '分析', description: '作品を点検する', steps: ['review'], color: '#d9831f' },
+  { key: 'export', label: '書き出し', description: '完成した作品を出力する', steps: ['export'], color: '#b4532a' },
 ];
 
 export function stationOfStep(step: Step): Station | null {
@@ -177,13 +178,16 @@ export const STATION_TOOLS: Record<StationKey, Partial<Record<Phase, StationTool
       { tool: 'whatIfLab', hint: '次の展開に迷ったら' },
     ],
   },
-  finish: {
+  review: {
     during: [
       { tool: 'qualityMetrics', hint: '定型表現や反復を章ごとに比べる' },
       { tool: 'emotionMap', hint: '感情の起伏を実測する' },
       { tool: 'consistencyGuard', hint: '全章を点検する' },
       { tool: 'glossary', hint: '表記を揃える' },
     ],
+  },
+  export: {
+    before: [{ tool: 'imageBoard', hint: '書き出しに含める画像を確認する' }],
   },
 };
 
@@ -339,7 +343,13 @@ export function gateChecks(key: StationKey, p: Project): GateCheck[] {
       else if (n - noDraft > 0) checks.push({ status: 'optional', text: '任意：整合性ガードで点検する', tool: 'consistencyGuard' });
       break;
     }
-    case 'finish':
+    case 'review': {
+      const issues = openConsistencyIssues(p).length;
+      if (p.consistencyReports?.length) c(issues === 0, '整合性の指摘は残っていない', `整合性の指摘が${issues}件残っている`, { tool: 'consistencyGuard' });
+      c((p.evaluations?.length ?? 0) > 0, 'AI評価を1回以上行った', 'AI評価をまだ行っていない', { step: 'review' });
+      break;
+    }
+    case 'export':
       break;
   }
   return checks;
@@ -353,4 +363,26 @@ export const OPEN_TOOL_EVENT = 'station:open-tool';
 
 export function requestOpenTool(tool: ToolId): void {
   window.dispatchEvent(new CustomEvent<ToolId>(OPEN_TOOL_EVENT, { detail: tool }));
+}
+
+// ---------------------------------------------------------------------------
+// 資料棚（作業画面の横に並べて開く資料）
+// ---------------------------------------------------------------------------
+
+export const DOCKABLE_TOOLS = ['worldSettings', 'glossary', 'relationships', 'timeline', 'foreshadowings'] as const;
+export type DockableTool = (typeof DOCKABLE_TOOLS)[number];
+
+export function isDockable(tool: ToolId): tool is DockableTool {
+  return (DOCKABLE_TOOLS as readonly string[]).includes(tool);
+}
+
+/** 資料棚が表示される広さか（tailwind の lg と同じ 1024px 以上） */
+export function canDock(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px)').matches === true;
+}
+
+export const OPEN_SHELF_EVENT = 'station:open-shelf';
+
+export function requestOpenShelf(tool: DockableTool): void {
+  window.dispatchEvent(new CustomEvent<DockableTool>(OPEN_SHELF_EVENT, { detail: tool }));
 }

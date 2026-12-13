@@ -27,8 +27,8 @@ describe('物語路線図のモデル', () => {
       expect(stationOfStep(step)).not.toBeNull();
     }
     expect(stationOfStep('home')).toBeNull();
-    expect(stationOfStep('review')?.key).toBe('finish');
-    expect(stationOfStep('export')?.key).toBe('finish');
+    expect(stationOfStep('review')?.key).toBe('review');
+    expect(stationOfStep('export')?.key).toBe('export');
   });
 
   it('駅の道具はすべて定義済みの道具を指す', () => {

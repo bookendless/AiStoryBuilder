@@ -22,6 +22,8 @@ import {
 interface GlossaryManagerProps {
   isOpen: boolean;
   onClose: () => void;
+  /** 新UIの資料棚で作業画面の横に並べて開く */
+  docked?: boolean;
 }
 
 const categoryLabels: Record<GlossaryTerm['category'], string> = {
@@ -32,7 +34,7 @@ const categoryLabels: Record<GlossaryTerm['category'], string> = {
   other: 'その他',
 };
 
-export const GlossaryManager: React.FC<GlossaryManagerProps> = ({ isOpen, onClose }) => {
+export const GlossaryManager: React.FC<GlossaryManagerProps> = ({ isOpen, onClose, docked = false }) => {
   const { currentProject, updateProject } = useProject();
   const { showError, showWarning, showSuccess, showInfo } = useToast();
   const { modalRef } = useModalNavigation({
@@ -572,6 +574,7 @@ export const GlossaryManager: React.FC<GlossaryManagerProps> = ({ isOpen, onClos
   return (
     <>
       <Modal
+        docked={docked}
         isOpen={isOpen}
         onClose={onClose}
         title={

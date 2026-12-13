@@ -22,6 +22,8 @@ import { useOverlayBackHandler } from '../../contexts/useOverlayBackHandler';
 interface RelationshipDiagramProps {
   isOpen: boolean;
   onClose: () => void;
+  /** 新UIの資料棚で作業画面の横に並べて開く */
+  docked?: boolean;
 }
 
 interface FlowChartNode {
@@ -63,7 +65,7 @@ const isValidRelationshipType = (t: unknown): t is CharacterRelationship['type']
 const getRelationshipType = (t: unknown) =>
   relationshipTypes[isValidRelationshipType(t) ? t : 'other'];
 
-export const RelationshipDiagram: React.FC<RelationshipDiagramProps> = ({ isOpen, onClose }) => {
+export const RelationshipDiagram: React.FC<RelationshipDiagramProps> = ({ isOpen, onClose, docked = false }) => {
   const { currentProject, updateProject } = useProject();
   const { showError, showWarning, showSuccess } = useToast();
   const { modalRef } = useModalNavigation({
@@ -1328,6 +1330,7 @@ export const RelationshipDiagram: React.FC<RelationshipDiagramProps> = ({ isOpen
   return (
     <>
       <Modal
+        docked={docked}
         isOpen={isOpen}
         onClose={onClose}
         title={

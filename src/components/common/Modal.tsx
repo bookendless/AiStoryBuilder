@@ -10,7 +10,9 @@ import {
     registerModalElement,
     unregisterModalElement,
     getFocusableElements,
+    hasOpenModalLayers,
 } from '../../utils/modalStack';
+import { ModalDockContext } from './modalDock';
 
 interface ModalProps {
     isOpen: boolean;
@@ -26,6 +28,11 @@ interface ModalProps {
      * 戻ってきたときのクリックが背景に当たり、読む前に閉じてしまうため
      */
     closeOnBackdropClick?: boolean;
+    /**
+     * 新UIの資料棚に横並びで表示する。ModalDockContext の置き場所があるときだけ有効。
+     * 背景を暗くせず、フォーカスを閉じ込めず、本文のスクロールも止めない
+     */
+    docked?: boolean;
 }
 
 export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
@@ -37,7 +44,10 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
     size = 'md',
     showCloseButton = true,
     closeOnBackdropClick = true,
+    docked = false,
 }, ref) => {
+    const dockElement = useContext(ModalDockContext);
+    const isDocked = docked && !!dockElement;
     const internalRef = useRef<HTMLDivElement>(null);
     // 外部からのrefと内部のrefを統合
     const modalRef = (ref as React.RefObject<HTMLDivElement>) || internalRef;
@@ -55,7 +65,17 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
 
     // キーボードイベントハンドラー（refを使用して安定した参照を維持）
     const handleKeyDown = useCallback((e: KeyboardEvent) => {
-        if (!modalRef.current || !isTopModalLayer(layer)) return;
+        if (!modalRef.current) return;
+
+        if (isDocked) {
+            // 横並び表示では、他のモーダルが開いておらず、この中にフォーカスがあるときだけ Escape で閉じる
+            if (e.key === 'Escape' && !hasOpenModalLayers() && modalRef.current.contains(document.activeElement)) {
+                onCloseRef.current();
+            }
+            return;
+        }
+
+        if (!isTopModalLayer(layer)) return;
 
         // Escapeキーでモーダルを閉じる
         if (e.key === 'Escape') {
@@ -89,7 +109,7 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
                 }
             }
         }
-    }, [modalRef, layer]);
+    }, [modalRef, layer, isDocked]);
 
     // フォーカストラップの実装
     useEffect(() => {
@@ -99,11 +119,21 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
             return;
         }
 
-        // モーダルが開いた時の処理
-        openModalLayer(layer, parentLayer);
         // useModalNavigation が同じ要素を扱うとき、層とキー操作をこの Modal に任せてもらう
         const element = modalRef.current;
         registerModalElement(element, layer);
+
+        if (isDocked) {
+            // 横並び表示: 層を積まず、スクロールもフォーカスも奪わない
+            document.addEventListener('keydown', handleKeyDown);
+            return () => {
+                document.removeEventListener('keydown', handleKeyDown);
+                unregisterModalElement(element);
+            };
+        }
+
+        // モーダルが開いた時の処理
+        openModalLayer(layer, parentLayer);
         previousActiveElement.current = document.activeElement as HTMLElement;
         document.addEventListener('keydown', handleKeyDown);
         document.body.style.overflow = 'hidden';
@@ -135,7 +165,7 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
                 previousActiveElement.current.focus();
             }
         };
-    }, [isOpen, handleKeyDown, modalRef, layer, parentLayer]);
+    }, [isOpen, handleKeyDown, modalRef, layer, parentLayer, isDocked]);
 
     if (!isOpen) return null;
 
@@ -146,6 +176,45 @@ export const Modal = React.forwardRef<HTMLDivElement, ModalProps>(({
         xl: 'max-w-6xl',
         full: 'max-w-full mx-0 sm:mx-4',
     };
+
+    if (isDocked && dockElement) {
+        return createPortal(
+            <div
+                ref={modalRef}
+                tabIndex={-1}
+                data-docked="true"
+                role="region"
+                aria-label={typeof title === 'string' ? title : '資料'}
+                className={`h-full flex flex-col bg-white dark:bg-sumi-800 focus:outline-none ${className}`}
+            >
+                {(title || showCloseButton) && (
+                    <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-usuzumi-200 dark:border-usuzumi-700 shrink-0">
+                        {title && (
+                            <div className="min-w-0 text-base font-bold text-gray-900 dark:text-white font-['Noto_Sans_JP'] [&_h3]:text-base [&_span]:text-base [&_p]:text-xs">
+                                {title}
+                            </div>
+                        )}
+                        {showCloseButton && (
+                            <button
+                                onClick={onClose}
+                                className="flex-none p-2 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-usuzumi-100 dark:hover:bg-usuzumi-700 focus:outline-none focus:ring-2 focus:ring-ai-500"
+                                aria-label="閉じる"
+                            >
+                                <X className="h-5 w-5" />
+                            </button>
+                        )}
+                    </div>
+                )}
+                <div className="flex-1 min-h-0 p-4 overflow-y-auto custom-scrollbar">
+                    {/* 中で開くモーダルは通常のモーダルとして扱う（この層は積んでいないため） */}
+                    <ModalLayerContext.Provider value={parentLayer}>
+                        {children}
+                    </ModalLayerContext.Provider>
+                </div>
+            </div>,
+            dockElement
+        );
+    }
 
     return createPortal(
         <div
