@@ -625,6 +625,7 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
                       situation={describeSituation(station, selection, currentProject, draftChapterTitle)}
                       quickAsks={quickAsksFor(station, selection, currentProject)}
                       ask={ask ?? undefined}
+                      onAskConsumed={(id) => setAsk(cur => (cur?.id === id ? null : cur))}
                     />
                   )}
                   {companionMode === 'memo' && (

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useProject } from '../../contexts/useProject';
 import type { Chapter } from '../../types/project/chapter';
-import { boardStages, stageOf, NO_STAGE } from './chapterBoardModel';
+import { boardStages, stageOf, NO_STAGE, resolveCast } from './chapterBoardModel';
 import { sendChapterCommand } from './chapterCommands';
 import { clearStationSelection } from './selection';
 import { isSummaryStale } from '../../services/summary/freshness';
@@ -23,6 +23,7 @@ export const ChapterInspector: React.FC<{ chapterId: string; onAskAi: (text: str
   const ch = index >= 0 ? currentProject!.chapters[index] : undefined;
   const [form, setForm] = useState<Record<TextKey, string>>({ title: '', summary: '', setting: '', mood: '', knowledge: '', foreshadowing: '' });
   const [events, setEvents] = useState('');
+  const [minorInput, setMinorInput] = useState('');
 
   // 章が替わったとき、または外で書き換えられたときに欄を合わせる
   const sig = ch ? JSON.stringify([ch.id, ch.title, ch.summary, ch.setting, ch.mood, ch.knowledge, ch.foreshadowing, ch.keyEvents]) : '';
@@ -73,9 +74,23 @@ export const ChapterInspector: React.FC<{ chapterId: string; onAskAi: (text: str
     if (JSON.stringify(list) === JSON.stringify(ch.keyEvents ?? [])) return;
     sendChapterCommand({ action: 'update', id: ch.id, patch: { keyEvents: list } });
   };
+  // 章の人物は名前で入っていることもあるので、作品の人物に結びつけてから見る
+  const cast = resolveCast(currentProject, ch.characters);
+  const minors = cast.filter(c => !c.character).map(c => c.entry).filter(e => e.trim());
+  const setCast = (next: string[]) => sendChapterCommand({ action: 'update', id: ch.id, patch: { characters: next } });
   const toggleCast = (id: string) => {
     const cur = ch.characters ?? [];
-    sendChapterCommand({ action: 'update', id: ch.id, patch: { characters: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] } });
+    const on = cast.some(c => c.character?.id === id);
+    // 外すときは、名前で入っていた分もまとめて外す。付けるときはIDで入れる
+    setCast(on ? cur.filter(e => !cast.some(c => c.entry === e && c.character?.id === id)) : [...cur, id]);
+  };
+  const addMinor = () => {
+    const name = minorInput.trim();
+    setMinorInput('');
+    if (!name) return;
+    const hit = resolveCast(currentProject, [name])[0].character;
+    if (hit) { if (!cast.some(c => c.character?.id === hit.id)) setCast([...(ch.characters ?? []), hit.id]); return; }
+    if (!minors.includes(name)) setCast([...(ch.characters ?? []), name]);
   };
   const field = (key: TextKey, label: string, multi = false, placeholder = '') => (
     <label className="block space-y-1">
@@ -141,7 +156,7 @@ export const ChapterInspector: React.FC<{ chapterId: string; onAskAi: (text: str
         <div className="flex flex-wrap gap-1">
           {currentProject.characters.length === 0 && <span className="text-xs text-gray-400">人物がまだいません</span>}
           {currentProject.characters.map(c => {
-            const on = (ch.characters ?? []).includes(c.id);
+            const on = cast.some(x => x.character?.id === c.id);
             return (
               <button
                 key={c.id}
@@ -154,6 +169,23 @@ export const ChapterInspector: React.FC<{ chapterId: string; onAskAi: (text: str
               </button>
             );
           })}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {minors.map(name => (
+            <span key={name} className="inline-flex items-center gap-0.5 pl-2 pr-1 py-0.5 rounded-full border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 text-xs text-amber-800 dark:text-amber-200">
+              {name}
+              <button type="button" aria-label={`端役「${name}」を外す`} onClick={() => setCast((ch.characters ?? []).filter(e => e !== name))} className="px-1 hover:text-red-600">×</button>
+            </span>
+          ))}
+          <input
+            value={minorInput}
+            onChange={e => setMinorInput(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addMinor(); } }}
+            onBlur={addMinor}
+            placeholder="端役を名前で足す"
+            aria-label="端役を名前で足す"
+            className="w-32 px-2 py-0.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs"
+          />
         </div>
       </div>
       <label className="block space-y-1">

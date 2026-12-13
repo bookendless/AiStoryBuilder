@@ -22,6 +22,7 @@ import {
   stageByPosition,
   stageLineInstruction,
   NO_STAGE,
+  resolveCast,
 } from './chapterBoardModel';
 import { updateBoardTemp } from './chapterBoardStore';
 
@@ -37,11 +38,10 @@ const toPlan = (c: ParsedChapter, stage: string): BoardPlanChapter => ({
   foreshadowing: c.foreshadowing,
 });
 
-/** 案の1章を章にする。登場人物は名前で返ってくるので、作品の人物のIDに直す（見つからない名前は落とす） */
+/** 案の1章を章にする。登場人物は名前で返ってくるので、作品の人物のIDに直す（見つからない名前は旧UIと同じく端役として名前で残す） */
 export function chapterFromPlan(p: Project, g: BoardPlanChapter): Chapter {
-  const ids = (g.characters ?? [])
-    .map(name => p.characters.find(c => c.name && (c.name === name || name.includes(c.name)))?.id)
-    .filter((id): id is string => !!id);
+  const ids = resolveCast(p, (g.characters ?? []).map(n => n.trim()).filter(Boolean))
+    .map(({ entry, character }) => character?.id ?? entry);
   return {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     title: g.title || '新しい章',

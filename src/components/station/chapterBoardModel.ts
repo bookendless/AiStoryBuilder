@@ -214,3 +214,43 @@ export function stageLineInstruction(stages: readonly StageDef[]): string {
   if (!stages.length) return '';
   return `\n\n【追加の指示】各章の「伏線:」の次の行に、その章が構成のどの段階に当たるかを「段階: 段階名」の形で1行書いてください。段階名は次のどれかをそのまま使うこと：${stages.map(s => s.label).join('、')}`;
 }
+
+export interface CastEntry {
+  /** Chapter.characters に入っている値そのもの（IDのことも、名前のこともある） */
+  entry: string;
+  /** 作品の人物に当たれば、その人物 */
+  character?: Project['characters'][number];
+}
+
+/**
+ * 章の登場人物を作品の人物に結びつける。Chapter.characters は本来IDだが、
+ * 旧UIのAI生成や端役の手入力では名前が入るので、旧UIの章フォームと同じく
+ * ID → 名前の一致 → 名前の部分一致 の順で探し、当たらないものは端役として残す。
+ */
+export function resolveCastEntry(p: Pick<Project, 'characters'>, entry: string): CastEntry {
+  const chars = p.characters ?? [];
+  const e = entry.trim();
+  const character =
+    chars.find(c => c.id === entry) ??
+    chars.find(c => c.name && c.name === e) ??
+    (e ? chars.find(c => c.name && (c.name.includes(e) || e.includes(c.name))) : undefined);
+  return { entry, character };
+}
+
+export function resolveCast(p: Pick<Project, 'characters'>, entries: string[] | undefined): CastEntry[] {
+  return (entries ?? []).map(e => resolveCastEntry(p, e));
+}
+
+/** 表示用の名前の一覧（同じ人物は1回だけ。端役はそのままの名前） */
+export function castNames(p: Pick<Project, 'characters'>, entries: string[] | undefined): { name: string; registered: boolean }[] {
+  const seen = new Set<string>();
+  const out: { name: string; registered: boolean }[] = [];
+  for (const { entry, character } of resolveCast(p, entries)) {
+    const name = character ? (character.name || '名前なし') : entry.trim();
+    const key = character ? `id:${character.id}` : `name:${name}`;
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ name, registered: !!character });
+  }
+  return out;
+}

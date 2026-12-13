@@ -12,6 +12,7 @@ import {
   stageOf,
   NO_STAGE,
 } from '../../components/station/chapterBoardModel';
+import { resolveCast, castNames } from '../../components/station/chapterBoardModel';
 import { gateChecks } from '../../components/station/stationModel';
 import { chapterFromPlan } from '../../components/station/useChapterBoardAI';
 
@@ -92,10 +93,23 @@ describe('章立ての絵コンテ', () => {
     expect(extractStagesFromPlan(content, 3, ks)).toEqual(['ki', 'sho', NO_STAGE]);
   });
 
-  it('案の章を作るとき、登場人物の名前を人物のIDに直す', () => {
+  it('案の章を作るとき、登場人物の名前を人物のIDに直し、知らない名前は端役として残す', () => {
     const p = project([]);
     const c = chapterFromPlan(p, { title: 'x', summary: 'y', stage: 'ten', characters: ['ユイ', 'ロク（灯台守）', '知らない人'] });
-    expect(c.characters).toEqual(['yui', 'roku']);
+    expect(c.characters).toEqual(['yui', 'roku', '知らない人']);
     expect(c.stage).toBe('ten');
+  });
+});
+
+describe('resolveCast / castNames', () => {
+  const p = { characters: [{ id: 'c1', name: '佐藤 葵' }, { id: 'c2', name: '健' }] } as unknown as Parameters<typeof resolveCast>[0];
+  it('IDでも名前でも作品の人物に結びつけ、当たらない名前は端役として残す', () => {
+    const r = resolveCast(p, ['c1', '健', '葵', '八百屋の主人']);
+    expect(r.map(x => x.character?.id)).toEqual(['c1', 'c2', 'c1', undefined]);
+    expect(castNames(p, ['c1', '健', '葵', '八百屋の主人'])).toEqual([
+      { name: '佐藤 葵', registered: true },
+      { name: '健', registered: true },
+      { name: '八百屋の主人', registered: false },
+    ]);
   });
 });

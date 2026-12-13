@@ -13,6 +13,7 @@ import {
   boardIssues,
   boardStages,
   NO_STAGE,
+  castNames,
 } from './chapterBoardModel';
 import { useBoardTemp, updateBoardTemp } from './chapterBoardStore';
 import { useChapterBoardAI } from './useChapterBoardAI';
@@ -71,7 +72,6 @@ export const ChapterBoard: React.FC<ChapterBoardProps> = ({
   const [dropStage, setDropStage] = useState<string | null>(null);
 
   const no = (id: string) => project.chapters.findIndex(c => c.id === id) + 1;
-  const charName = (id: string) => project.characters.find(c => c.id === id)?.name;
   const toggleView = (k: keyof ViewOpt) => setView(v => {
     const next = { ...v, [k]: !v[k] };
     try { localStorage.setItem(VIEW_KEY, JSON.stringify(next)); } catch { /* 保存できなくても切り替える */ }
@@ -97,7 +97,7 @@ export const ChapterBoard: React.FC<ChapterBoardProps> = ({
 
   const q = query.trim().toLowerCase();
   const matches = (c: Chapter) =>
-    !q || [c.title, c.summary, c.setting, c.mood, ...(c.keyEvents ?? []), ...(c.characters ?? []).map(charName)]
+    !q || [c.title, c.summary, c.setting, c.mood, ...(c.keyEvents ?? []), ...castNames(project, c.characters).map(n => n.name)]
       .some(v => (v ?? '').toLowerCase().includes(q));
 
   const total = project.chapters.length;
@@ -156,8 +156,8 @@ export const ChapterBoard: React.FC<ChapterBoardProps> = ({
         </span>
         {(view.cast || view.words || staleIds.has(c.id)) && (
           <span className="flex flex-wrap gap-1">
-            {view.cast && (c.characters ?? []).map(id => charName(id)).filter(Boolean).map(n => (
-              <span key={n} className="px-1.5 rounded bg-ai-50 dark:bg-gray-700 text-[11px] text-gray-800 dark:text-gray-200">{n}</span>
+            {view.cast && castNames(project, c.characters).map(({ name, registered }) => (
+              <span key={name} title={registered ? undefined : '人物一覧にいない端役'} className={`px-1.5 rounded text-[11px] ${registered ? 'bg-ai-50 dark:bg-gray-700 text-gray-800 dark:text-gray-200' : 'bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-200'}`}>{name}</span>
             ))}
             {view.words && <span className="px-1.5 rounded bg-gray-100 dark:bg-gray-700 text-[11px] text-gray-600 dark:text-gray-300">{words ? `${words.toLocaleString()}字` : '本文なし'}</span>}
             {staleIds.has(c.id) && <span className="px-1.5 rounded bg-amber-100 dark:bg-amber-900/40 text-[11px] text-amber-800 dark:text-amber-200">概要が本文より古い</span>}
