@@ -31,6 +31,8 @@ import { setSecurityHeaders } from './utils/securityUtils';
 import { useGlobalShortcuts } from './hooks/useKeyboardNavigation';
 import { useErrorHandler } from './hooks/useErrorHandler';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
+import { RouteNav } from './components/station/RouteNav';
+import { useNewUi } from './constants/newUi';
 import { Onboarding } from './components/Onboarding';
 import { MobileMenu } from './components/MobileMenu';
 import { databaseService } from './services/databaseService';
@@ -257,6 +259,13 @@ const AppContent: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isMobileToolsMenuOpen, setIsMobileToolsMenuOpen] = useState(false);
   const [showRecoveryDialog, setShowRecoveryDialog] = useState(false);
+  // 新UI（路線図ナビ＋駅ごとの道具パネル）。既定オフ・ヘッダーのメニューから切り替え
+  const [newUi] = useNewUi();
+
+  // 新UIでは右パネルが道具の入口なので、切り替えた時点で開いておく
+  useEffect(() => {
+    if (newUi) setIsToolsSidebarCollapsed(false);
+  }, [newUi]);
 
   // ProjectContext用のエラー通知ハンドラー
   const errorNotifier: ProjectErrorNotifier = useMemo(() => ({
@@ -533,7 +542,7 @@ const AppContent: React.FC = () => {
                   setCurrentStep(step);
                   setIsMobileMenuOpen(false); // ステップ変更時にモバイルメニューを閉じる
                 }}
-                className={currentStep === 'home' ? 'hidden' : ''}
+                className={currentStep === 'home' ? 'hidden' : newUi ? 'lg:hidden' : ''}
                 isCollapsed={
                   currentStep === 'home'
                     ? true
@@ -554,8 +563,8 @@ const AppContent: React.FC = () => {
 
               <div className={`flex-1 min-w-0 overflow-hidden transition-all duration-300 ${currentStep === 'home'
                 ? 'ml-0'
-                : 'ml-0 lg:ml-64'
-                } ${currentStep === 'home' ? 'mr-0' : 'mr-0 lg:mr-64'
+                : newUi ? 'ml-0' : 'ml-0 lg:ml-64'
+                } ${currentStep === 'home' ? 'mr-0' : newUi ? (isToolsSidebarCollapsed ? 'mr-0 lg:mr-16' : 'mr-0 lg:mr-72') : 'mr-0 lg:mr-64'
                 }`}>
                 <Header
                   isDarkMode={isDarkMode}
@@ -580,6 +589,16 @@ const AppContent: React.FC = () => {
                   onShowOnboarding={handleShowOnboarding}
                 />
 
+                {newUi && currentStep !== 'home' && (
+                  <RouteNav
+                    currentStep={currentStep}
+                    onStepChange={(step) => {
+                      setCurrentStep(step);
+                      setIsMobileMenuOpen(false);
+                    }}
+                  />
+                )}
+
                 <main
                   id="main-content"
                   className="p-6"
@@ -598,6 +617,7 @@ const AppContent: React.FC = () => {
                   isCollapsed={isToolsSidebarCollapsed}
                   onCollapseChange={setIsToolsSidebarCollapsed}
                   currentStep={currentStep}
+                  listenToolEvents
                 />
               )}
 

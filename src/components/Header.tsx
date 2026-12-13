@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Moon, Sun, Home, Save, PanelLeftClose, PanelLeftOpen, Database, Settings, TrendingUp, ChevronRight, Check, HelpCircle, Menu, GraduationCap, MoreVertical, Circle, Wrench, ArrowUpCircle } from 'lucide-react';
+import { Moon, Sun, Home, Save, PanelLeftClose, PanelLeftOpen, Database, Settings, TrendingUp, ChevronRight, Check, HelpCircle, Menu, GraduationCap, MoreVertical, Circle, Wrench, ArrowUpCircle, Map as MapIcon } from 'lucide-react';
 import { useProject } from '../contexts/useProject';
 import { useSaveStatus } from '../contexts/useSaveStatus';
 import { useAI } from '../contexts/useAI';
@@ -14,6 +14,7 @@ import { SearchBar } from './SearchBar';
 import { useBreakpoint } from '../hooks/useMediaQuery';
 import { UpdateCheckModal } from './UpdateCheckModal';
 import { isTauriEnvironment } from '../utils/platformUtils';
+import { useNewUi } from '../constants/newUi';
 
 // 執筆ダッシュボードは recharts（重量ライブラリ）を含むため遅延読み込みし、
 // メインチャンクへの混入を防ぐ（LazyComponents.tsx と同じパターン）
@@ -64,6 +65,7 @@ export const Header: React.FC<HeaderProps> = ({
   // アップデート確認はデスクトップアプリ版のみ。ブラウザで開いている場合は出さない
   const isDesktopApp = isTauriEnvironment();
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [newUi, setNewUi] = useNewUi();
   const moreMenuRef = useRef<HTMLDivElement>(null);
 
   const projectProgress = currentProject ? calculateProjectProgress(currentProject) : null;
@@ -396,7 +398,24 @@ export const Header: React.FC<HeaderProps> = ({
 
                   {/* ドロップダウンメニュー */}
                   {showMoreMenu && (
-                    <div className="absolute right-0 top-full mt-2 w-48 bg-unohana-50 dark:bg-sumi-800 rounded-lg shadow-xl border border-usuzumi-200 dark:border-usuzumi-700 py-2 z-50">
+                    <div className="absolute right-0 top-full mt-2 w-56 bg-unohana-50 dark:bg-sumi-800 rounded-lg shadow-xl border border-usuzumi-200 dark:border-usuzumi-700 py-2 z-50">
+
+                      {/* 新UI（路線図）の切り替え。試作のため既定はオフ */}
+                      <button
+                        onClick={() => {
+                          setNewUi(!newUi);
+                          setShowMoreMenu(false);
+                        }}
+                        role="menuitemcheckbox"
+                        aria-checked={newUi}
+                        className="w-full flex items-center space-x-3 px-4 py-2 text-left hover:bg-usuzumi-100 dark:hover:bg-usuzumi-700 transition-colors focus:outline-none focus:ring-2 focus:ring-ai-500 focus:ring-inset"
+                      >
+                        <MapIcon className="h-5 w-5 text-ai-600 dark:text-ai-400" aria-hidden="true" />
+                        <span className="flex-1 text-sm font-['Noto_Sans_JP'] text-sumi-700 dark:text-usuzumi-300">
+                          新UIを試す（路線図）
+                        </span>
+                        {newUi && <Check className="h-4 w-4 text-ai-600 dark:text-ai-400" aria-hidden="true" />}
+                      </button>
 
                       {/* ガイド（ホーム画面以外、またはモバイル） */}
                       {(currentStep !== 'home' || breakpoint !== 'desktop') && onShowOnboarding && (
