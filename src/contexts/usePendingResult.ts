@@ -30,6 +30,8 @@ export interface PendingResult {
   boardPlan?: BoardPlanChapter[];
   /** 新UIの構成のビート盤で、段階ごとに比べられる構成案 */
   plotPlan?: PlotPlan;
+  /** 新UIのあらすじの段落レールで、段階ごとに比べられるあらすじ案（fields は段階キー → 段落） */
+  synopsisPlan?: PlotPlan;
 }
 
 /** 構成案。structure は枠組みのキー、fields は段階キー → 内容 */
@@ -64,6 +66,7 @@ export interface ProposeResultInput {
   onRegenerateWithSelections?: (selections: CreativePointSelection[]) => void | Promise<void>;
   boardPlan?: BoardPlanChapter[];
   plotPlan?: PlotPlan;
+  synopsisPlan?: PlotPlan;
 }
 
 export interface PendingResultContextType {

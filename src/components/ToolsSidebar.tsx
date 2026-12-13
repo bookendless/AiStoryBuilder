@@ -599,7 +599,7 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
                       <div className="px-3 pt-3"><PendingTray /></div>
                       <StationToolsPanel
                         currentStep={currentStep}
-                        assistContent={currentStep === 'draft' || currentStep === 'chapter' || currentStep === 'plot2' ? null : renderAssistContent()}
+                        assistContent={currentStep === 'draft' || currentStep === 'chapter' || currentStep === 'plot2' || currentStep === 'synopsis' ? null : renderAssistContent()}
                         featureFlags={featureFlags}
                         onOpenTool={openTool}
                         onNudgeAction={(action: NudgeAction) => {

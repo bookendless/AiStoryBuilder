@@ -67,6 +67,7 @@ export const PendingResultProvider: React.FC<{ children: ReactNode }> = ({ child
         onRegenerateWithSelections: input.onRegenerateWithSelections,
         boardPlan: input.boardPlan,
         plotPlan: input.plotPlan,
+        synopsisPlan: input.synopsisPlan,
       };
       resultsRef.current = [...resultsRef.current, result];
       setPendingResults(resultsRef.current);

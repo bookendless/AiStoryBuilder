@@ -25,6 +25,9 @@ export const PlotStep2WithSuspense = withSuspense(LazyPlotStep2, { stepName: '�
 // 新UIの構成の駅（ビート盤）
 export const LazyPlotStation = React.lazy(() => import('./station/PlotBoard').then(m => ({ default: m.PlotStation })));
 export const PlotStationWithSuspense = withSuspense(LazyPlotStation, { stepName: '構成' });
+// 新UIのあらすじの駅（段落レール）
+export const LazySynopsisStation = React.lazy(() => import('./station/SynopsisRail').then(m => ({ default: m.SynopsisStation })));
+export const SynopsisStationWithSuspense = withSuspense(LazySynopsisStation, { stepName: 'あらすじ' });
 export const SynopsisStepWithSuspense = withSuspense(LazySynopsisStep, { stepName: 'あらすじ' });
 export const ChapterStepWithSuspense = withSuspense(LazyChapterStep, { stepName: '章構成' });
 export const DraftStepWithSuspense = withSuspense(LazyDraftStep, { stepName: '執筆' });

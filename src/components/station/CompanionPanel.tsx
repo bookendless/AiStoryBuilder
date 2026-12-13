@@ -5,6 +5,7 @@ import { usePendingResult } from '../../contexts/usePendingResult';
 import type { Station } from './stationModel';
 import { ChapterInspector } from './ChapterInspector';
 import { PlotStageInspector } from './PlotStageInspector';
+import { SynopsisParaInspector } from './SynopsisParaInspector';
 import { COMPANION_LABELS, describeSelection, useProjectPending } from './companionModel';
 import {
   CompanionMode,
@@ -184,6 +185,10 @@ export const SelectionInspector: React.FC<InspectorProps> = ({ station, onOpenCh
     return <PlotStageInspector stageKey={sel.key} onAskAi={onAskAi} />;
   }
 
+  if (sel?.kind === 'paragraph') {
+    return <SynopsisParaInspector index={sel.index} onAskAi={onAskAi} />;
+  }
+
   if (sel?.kind === 'text') {
     return (
       <div className="p-3 space-y-3 font-['Noto_Sans_JP']">
@@ -221,6 +226,8 @@ export const SelectionInspector: React.FC<InspectorProps> = ({ station, onOpenCh
             ? '絵コンテの章カードを押すと、ここでその章の中身を直せます。カードはドラッグで別の段階へ動かせます。'
             : station?.key === 'plot2'
               ? 'ビート盤の段階の見出しを押すか、入力欄に入ると、ここにその段階の手がかりと道具が出ます。'
+            : station?.key === 'synopsis'
+              ? '段落レールの段落に入るか、段階の名前を押すと、ここにその段落の手がかりと道具が出ます。'
             : '作業台で人物などを選ぶと、ここにその詳しい情報と使える道具が出ます。'}
       </p>
       <p className="text-xs text-gray-500 dark:text-gray-400">選択は Esc キーか、上の「選択を外す」で外せます。</p>

@@ -11,6 +11,8 @@ export type StationSelection =
   | { kind: 'character'; id: string }
   | { kind: 'chapter'; id: string }
   | { kind: 'stage'; key: string }
+  /** あらすじの段落レールの段落（レールの上の位置） */
+  | { kind: 'paragraph'; index: number }
   | { kind: 'text'; chapterId: string; text: string; start: number; end: number }
   | null;
 
@@ -41,6 +43,7 @@ export function sameSelection(a: StationSelection, b: StationSelection): boolean
   if (a.kind === 'character' && b.kind === 'character') return a.id === b.id;
   if (a.kind === 'chapter' && b.kind === 'chapter') return a.id === b.id;
   if (a.kind === 'stage' && b.kind === 'stage') return a.key === b.key;
+  if (a.kind === 'paragraph' && b.kind === 'paragraph') return a.index === b.index;
   if (a.kind === 'text' && b.kind === 'text') {
     return a.chapterId === b.chapterId && a.start === b.start && a.end === b.end && a.text === b.text;
   }
