@@ -214,7 +214,7 @@ export const ChapterInspector: React.FC<{ chapterId: string; onAskAi: (text: str
         <span className="text-xs text-gray-500 dark:text-gray-400">章の操作</span>
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className={small} onClick={() => sendChapterCommand({ action: 'insertBefore', id: ch.id })}>前に章を挟む</button>
-          {hasDraft && <button type="button" className={small} onClick={() => sendChapterCommand({ action: 'splitDraft', id: ch.id })}>本文を2つの章に分ける</button>}
+          {hasDraft && <button type="button" className={small} onClick={() => sendChapterCommand({ action: 'splitDraft', id: ch.id })}>本文を複数の章に分ける</button>}
           <button type="button" className={small} onClick={() => sendChapterCommand({ action: 'history', id: ch.id })}>履歴</button>
           <button type="button" className={`${small} text-red-600 dark:text-red-400`} onClick={() => sendChapterCommand({ action: 'delete', id: ch.id })}>削除</button>
         </div>
