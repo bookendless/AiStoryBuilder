@@ -215,6 +215,8 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
     if (!formData.name.trim()) return;
 
     const character: Character = {
+      // 新UIの列など、このフォームにない欄は残す
+      ...(editingCharacter ?? {}),
       id: editingCharacter?.id || generateUUID(),
       name: formData.name.trim(),
       role: formData.role.trim(),

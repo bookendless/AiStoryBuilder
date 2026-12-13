@@ -10,6 +10,7 @@ import {
   PlotStep2WithSuspense as PlotStep2,
   PlotStationWithSuspense as PlotStation,
   SynopsisStationWithSuspense as SynopsisStation,
+  CastStationWithSuspense as CastStation,
   SynopsisStepWithSuspense as SynopsisStep,
   ChapterStepWithSuspense as ChapterStep,
   DraftStepWithSuspense as DraftStep,
@@ -485,7 +486,7 @@ const AppContent: React.FC = () => {
       case 'home':
         return <HomePage onNavigateToStep={setCurrentStep} />;
       case 'character':
-        return <CharacterStep onNavigateToStep={setCurrentStep} />;
+        return newUi ? <CastStation onNavigateToStep={setCurrentStep} /> : <CharacterStep onNavigateToStep={setCurrentStep} />;
       case 'plot1':
         return <PlotStep1 onNavigateToStep={setCurrentStep} />;
       case 'plot2':

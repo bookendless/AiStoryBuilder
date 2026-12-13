@@ -369,9 +369,12 @@ export function gateChecks(key: StationKey, p: Project): GateCheck[] {
 // ---------------------------------------------------------------------------
 
 export const OPEN_TOOL_EVENT = 'station:open-tool';
+export type OpenToolDetail = ToolId | { tool: ToolId; characterId: string };
 
-export function requestOpenTool(tool: ToolId): void {
-  window.dispatchEvent(new CustomEvent<ToolId>(OPEN_TOOL_EVENT, { detail: tool }));
+/** 道具を開く。憑依チャット・本音日記は characterId でその人を開く */
+export function requestOpenTool(tool: ToolId, characterId?: string): void {
+  const detail: OpenToolDetail = characterId ? { tool, characterId } : tool;
+  window.dispatchEvent(new CustomEvent<OpenToolDetail>(OPEN_TOOL_EVENT, { detail }));
 }
 
 // ---------------------------------------------------------------------------

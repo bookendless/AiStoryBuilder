@@ -6,6 +6,7 @@ import type { Station } from './stationModel';
 import { ChapterInspector } from './ChapterInspector';
 import { PlotStageInspector } from './PlotStageInspector';
 import { SynopsisParaInspector } from './SynopsisParaInspector';
+import { CharacterInspector } from './CharacterInspector';
 import { COMPANION_LABELS, describeSelection, useProjectPending } from './companionModel';
 import {
   CompanionMode,
@@ -138,6 +139,10 @@ export const SelectionInspector: React.FC<InspectorProps> = ({ station, onOpenCh
   const { currentProject } = useProject();
   const sel = useStationSelection();
 
+  if (sel?.kind === 'character' && station?.key === 'character') {
+    return <CharacterInspector key={sel.id} characterId={sel.id} onOpenCharacterTool={onOpenCharacterTool} onAskAi={onAskAi} />;
+  }
+
   if (sel?.kind === 'character') {
     const c = currentProject?.characters.find(x => x.id === sel.id);
     if (!c) return <p className="p-4 text-sm text-gray-500">この人物は見つかりません（削除された可能性があります）。</p>;
@@ -226,6 +231,8 @@ export const SelectionInspector: React.FC<InspectorProps> = ({ station, onOpenCh
             ? '絵コンテの章カードを押すと、ここでその章の中身を直せます。カードはドラッグで別の段階へ動かせます。'
             : station?.key === 'plot2'
               ? 'ビート盤の段階の見出しを押すか、入力欄に入ると、ここにその段階の手がかりと道具が出ます。'
+            : station?.key === 'character'
+              ? 'キャスト表のカードか、相関図の人物を押すと、ここでその人の設定を直せます。カードはドラッグで別の列へ動かせます。'
             : station?.key === 'synopsis'
               ? '段落レールの段落に入るか、段階の名前を押すと、ここにその段落の手がかりと道具が出ます。'
             : '作業台で人物などを選ぶと、ここにその詳しい情報と使える道具が出ます。'}

@@ -43,7 +43,7 @@ import { CharacterPossessionChat } from './tools/CharacterPossessionChat';
 import { CharacterDiary } from './tools/CharacterDiary';
 import { useNewUi } from '../constants/newUi';
 import { StationToolsPanel } from './station/StationToolsPanel';
-import { OPEN_TOOL_EVENT, OPEN_NARRATIVE_EVENT, ToolId, isDockable, canDock, requestOpenShelf } from './station/stationModel';
+import { OPEN_TOOL_EVENT, OPEN_NARRATIVE_EVENT, OpenToolDetail, ToolId, isDockable, canDock, requestOpenShelf } from './station/stationModel';
 import { NudgeAction, visibleNudges, loadDismissed } from './station/nudges';
 import { stationOfStep } from './station/stationModel';
 import {
@@ -342,7 +342,11 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
 
   useEffect(() => {
     if (!listenToolEvents) return;
-    const handler = (e: Event) => openToolRef.current((e as CustomEvent<ToolId>).detail);
+    const handler = (e: Event) => {
+      const d = (e as CustomEvent<OpenToolDetail>).detail;
+      if (typeof d === 'string') openToolRef.current(d);
+      else openToolRef.current(d.tool, d.characterId);
+    };
     window.addEventListener(OPEN_TOOL_EVENT, handler);
     return () => window.removeEventListener(OPEN_TOOL_EVENT, handler);
   }, [listenToolEvents]);
@@ -599,7 +603,7 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
                       <div className="px-3 pt-3"><PendingTray /></div>
                       <StationToolsPanel
                         currentStep={currentStep}
-                        assistContent={currentStep === 'draft' || currentStep === 'chapter' || currentStep === 'plot2' || currentStep === 'synopsis' ? null : renderAssistContent()}
+                        assistContent={currentStep === 'draft' || currentStep === 'chapter' || currentStep === 'plot2' || currentStep === 'synopsis' || currentStep === 'character' ? null : renderAssistContent()}
                         featureFlags={featureFlags}
                         onOpenTool={openTool}
                         onNudgeAction={(action: NudgeAction) => {
