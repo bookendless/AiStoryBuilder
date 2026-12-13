@@ -3,6 +3,8 @@ import { List, Plus, Edit3, Trash2, ChevronUp, ChevronDown, History, ChevronRigh
 import { Chapter } from '../../../contexts/ProjectContext';
 import { useProject } from '../../../contexts/useProject';
 import { EmptyState } from '../../common/EmptyState';
+import type { LensMark } from '../../station/chapterLens';
+import { LensMarks } from '../../station/ChapterLensBar';
 
 interface ChapterListProps {
   filteredChapters: Chapter[];
@@ -30,6 +32,8 @@ interface ChapterListProps {
   refreshingChapterId?: string | null;
   /** 単章・一括を問わず更新が進行中か */
   isRefreshBusy?: boolean;
+  /** 新UIの検査レンズ：章ID → 章カードに重ねる印 */
+  lensMarks?: Record<string, LensMark[]>;
 }
 
 // 個別の章アイテムコンポーネント（メモ化）
@@ -57,6 +61,7 @@ interface ChapterItemProps {
   /** 一括更新を含め、どこかで更新が走っているか（走っている間は他章のボタンも押せなくする） */
   isRefreshBusy: boolean;
   onRefreshSummary?: (chapter: Chapter) => void;
+  lensMarks?: LensMark[];
 }
 
 const ChapterItem = React.memo<ChapterItemProps>(({
@@ -82,6 +87,7 @@ const ChapterItem = React.memo<ChapterItemProps>(({
   isRefreshingSummary,
   isRefreshBusy,
   onRefreshSummary,
+  lensMarks,
 }) => {
   const { currentProject } = useProject();
 
@@ -144,6 +150,11 @@ const ChapterItem = React.memo<ChapterItemProps>(({
                   </span>
                 )}
               </div>
+              {lensMarks && lensMarks.length > 0 && (
+                <div className="ml-7 mb-1">
+                  <LensMarks marks={lensMarks} />
+                </div>
+              )}
               {!isExpanded && (
                 <div className="ml-7">
                   <p className="text-sm text-gray-600 dark:text-gray-400 font-['Noto_Sans_JP'] line-clamp-2 break-all">
@@ -464,7 +475,8 @@ const ChapterItem = React.memo<ChapterItemProps>(({
     prevProps.originalIndex === nextProps.originalIndex &&
     prevProps.isExpanded === nextProps.isExpanded &&
     prevProps.isDragged === nextProps.isDragged &&
-    prevProps.totalChapters === nextProps.totalChapters
+    prevProps.totalChapters === nextProps.totalChapters &&
+    JSON.stringify(prevProps.lensMarks) === JSON.stringify(nextProps.lensMarks)
   );
 });
 
@@ -493,6 +505,7 @@ export const ChapterList: React.FC<ChapterListProps> = ({
   onRefreshSummary,
   refreshingChapterId,
   isRefreshBusy,
+  lensMarks,
 }) => {
   const { currentProject } = useProject();
 
@@ -573,6 +586,7 @@ export const ChapterList: React.FC<ChapterListProps> = ({
             isRefreshingSummary={refreshingChapterId === chapter.id}
             isRefreshBusy={isRefreshBusy ?? false}
             onRefreshSummary={onRefreshSummary}
+            lensMarks={lensMarks?.[chapter.id]}
           />
         );
       })}

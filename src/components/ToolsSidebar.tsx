@@ -39,6 +39,13 @@ import { PlotStep1AssistantPanel } from './tools/PlotStep1AssistantPanel';
 import { PlotStep2AssistantPanel } from './tools/PlotStep2AssistantPanel';
 import { ChapterAssistantPanel } from './tools/ChapterAssistantPanel';
 import { DraftAssistantPanel } from './tools/DraftAssistantPanel';
+import { CharacterPossessionChat } from './tools/CharacterPossessionChat';
+import { CharacterDiary } from './tools/CharacterDiary';
+import { useNewUi } from '../constants/newUi';
+import { StationToolsPanel } from './station/StationToolsPanel';
+import { OPEN_TOOL_EVENT, ToolId, isDockable, canDock, requestOpenShelf } from './station/stationModel';
+import { NudgeAction, visibleNudges, loadDismissed } from './station/nudges';
+import { stationOfStep } from './station/stationModel';
 
 // ツールボタンコンポーネント（メモ化）
 interface ToolButtonProps {
@@ -105,9 +112,17 @@ interface ToolsSidebarProps {
   isCollapsed?: boolean;
   onCollapseChange?: (isCollapsed: boolean) => void;
   currentStep?: Step;
+  /** 付箋の「分析の駅へ」などで駅を移る */
+  onStepChange?: (step: Step) => void;
+  /**
+   * 路線図の点検などから送られる「道具を開いて」を受け取るか。
+   * モバイルではこのサイドバーが2つ同時にマウントされるため、1つだけ true にする。
+   */
+  listenToolEvents?: boolean;
 }
 
-export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCollapsed: externalIsCollapsed, onCollapseChange, currentStep = 'home' }) => {
+export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCollapsed: externalIsCollapsed, onCollapseChange, currentStep = 'home', listenToolEvents = false, onStepChange }) => {
+  const [newUi, setNewUi] = useNewUi();
   const { currentProject } = useProject();
   const [internalIsCollapsed, setInternalIsCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<'assist' | 'tools'>('assist');
@@ -128,6 +143,9 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
   const [showChat, setShowChat] = useState(false);
   const [showFeatureSettings, setShowFeatureSettings] = useState(false);
   const [featureFlags, setFeatureFlags] = useState(getAllFeatureFlags);
+  // 新UIで人物を選んで開く道具（旧UIではキャラクター画面から開く）
+  const [possessionCharacterId, setPossessionCharacterId] = useState<string | null>(null);
+  const [diaryCharacterId, setDiaryCharacterId] = useState<string | null>(null);
 
   const TOOL_FEATURE_MAP: Partial<Record<string, FeatureKey>> = {
     imageBoard: 'IMAGE_BOARD',
@@ -280,6 +298,45 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
     },
   ];
 
+  const openTool = (tool: ToolId, characterId?: string) => {
+    // 新UIの広い画面では、資料は資料棚に並べて開く
+    if (newUi && isDockable(tool) && canDock()) {
+      requestOpenShelf(tool);
+      return;
+    }
+    switch (tool) {
+      case 'imageBoard': setShowImageBoard(true); break;
+      case 'worldSettings': setShowWorldSettings(true); break;
+      case 'glossary': setShowGlossary(true); break;
+      case 'relationships': setShowRelationships(true); break;
+      case 'timeline': setShowTimeline(true); break;
+      case 'foreshadowings': setShowForeshadowings(true); break;
+      case 'emotionMap': setShowEmotionMap(true); break;
+      case 'consistencyGuard': setShowConsistencyGuard(true); break;
+      case 'qualityMetrics': setShowQualityMetrics(true); break;
+      case 'whatIfLab': setShowWhatIfLab(true); break;
+      case 'chat': setShowChat(true); break;
+      case 'possessionChat': if (characterId) setPossessionCharacterId(characterId); break;
+      case 'characterDiary': if (characterId) setDiaryCharacterId(characterId); break;
+      case 'characters': requestOpenShelf('characters'); break;
+    }
+  };
+  const openToolRef = React.useRef(openTool);
+  openToolRef.current = openTool;
+
+  useEffect(() => {
+    if (!listenToolEvents) return;
+    const handler = (e: Event) => openToolRef.current((e as CustomEvent<ToolId>).detail);
+    window.addEventListener(OPEN_TOOL_EVENT, handler);
+    return () => window.removeEventListener(OPEN_TOOL_EVENT, handler);
+  }, [listenToolEvents]);
+
+  // 畳んだときに付箋の数だけ知らせる
+  const collapsedStation = stationOfStep(currentStep);
+  const collapsedNudgeCount = newUi && isCollapsed && collapsedStation && currentProject
+    ? visibleNudges(collapsedStation.key, currentProject, loadDismissed(currentProject.id)).length
+    : 0;
+
   const renderAssistContent = () => {
     switch (currentStep) {
       case 'character':
@@ -329,7 +386,10 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
           {/* ヘッダー & タブ切り替え */}
           <div className="flex flex-col border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
             <div className={`flex items-center ${isCollapsed ? 'justify-center p-4' : 'justify-between p-2'}`}>
-              {!isCollapsed && (
+              {!isCollapsed && newUi && (
+                <p className="mx-3 flex-1 text-sm font-bold text-gray-700 dark:text-gray-200 font-['Noto_Sans_JP']">支援と道具</p>
+              )}
+              {!isCollapsed && !newUi && (
                 <div className="flex p-1 bg-gray-200 dark:bg-gray-700 rounded-lg mx-2 flex-1">
                   <button
                     onClick={() => setActiveTab('assist')}
@@ -373,6 +433,23 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
             {isCollapsed ? (
               // 折りたたみ時のアイコン表示
               <div className="flex flex-col items-center py-4 space-y-4">
+                {newUi ? (
+                  // 新UIでは支援とツールが1枚なので、開くボタンも1つ
+                  <button
+                    onClick={handleToggleCollapse}
+                    className="relative p-2 rounded-lg transition-colors bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-200 dark:hover:bg-indigo-900/50"
+                    title="支援と道具を開く"
+                    aria-label="支援と道具を開く"
+                  >
+                    <Sparkles className="h-6 w-6" />
+                    {collapsedNudgeCount > 0 && (
+                      <span className="absolute -top-1 -right-1 rounded-full bg-red-600 text-white text-[10px] leading-4 px-1" aria-label={`付箋${collapsedNudgeCount}件`}>
+                        {collapsedNudgeCount}
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                <>
                 <button
                   onClick={() => {
                     handleToggleCollapse();
@@ -399,6 +476,8 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
                 >
                   <Wrench className="h-6 w-6" />
                 </button>
+                </>
+                )}
                 <div className="w-8 h-px bg-gray-200 dark:bg-gray-700 my-2" />
                 <button
                   onClick={() => setShowChat(true)}
@@ -411,7 +490,43 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
             ) : (
               // 展開時のコンテンツ
               <>
-                {activeTab === 'assist' && (
+                {newUi && (
+                  <>
+                    <StationToolsPanel
+                      currentStep={currentStep}
+                      assistContent={renderAssistContent()}
+                      featureFlags={featureFlags}
+                      onOpenTool={openTool}
+                      onNudgeAction={(action: NudgeAction) => {
+                        if (action.kind === 'tool') openTool(action.tool);
+                        else if (action.kind === 'narrative') setNarrativeChapterId(action.chapterId);
+                        else onStepChange?.(action.step);
+                      }}
+                    />
+                    <div className="px-4 pb-4">
+                      <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 ml-1 font-['Noto_Sans_JP']" htmlFor="tools-sidebar-memo-new">
+                        どこでも：クイックメモ
+                      </label>
+                      <textarea
+                        id="tools-sidebar-memo-new"
+                        value={memoTexts[activeMemoTab] ?? ''}
+                        onChange={(event) => handleMemoChange(event.target.value)}
+                        rows={4}
+                        placeholder="アイデアや気づきを自由にメモ..."
+                        className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm text-gray-900 dark:text-gray-100 placeholder:text-gray-400 p-3 focus:outline-none focus:ring-2 focus:ring-purple-500 font-['Noto_Sans_JP'] resize-y"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNewUi(false)}
+                        className="mt-3 text-xs text-gray-500 dark:text-gray-400 underline hover:text-gray-700 dark:hover:text-gray-200 font-['Noto_Sans_JP']"
+                      >
+                        旧UIに戻す
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {!newUi && activeTab === 'assist' && (
                   <div className="p-4 animate-fadeIn">
                     <div className="mb-4">
                       <h3 className="text-sm font-semibold text-gray-900 dark:text-white font-['Noto_Sans_JP'] mb-2 flex items-center">
@@ -425,7 +540,7 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
                   </div>
                 )}
 
-                {activeTab === 'tools' && (
+                {!newUi && activeTab === 'tools' && (
                   <div className="p-4 space-y-6 animate-fadeIn">
                     <div role="list" aria-label="ツール一覧" className="space-y-2">
                       <div className="flex items-center justify-between mb-2">
@@ -595,6 +710,22 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
         isOpen={showChat}
         onClose={() => setShowChat(false)}
       />
+
+      {possessionCharacterId && (
+        <CharacterPossessionChat
+          isOpen
+          characterId={possessionCharacterId}
+          onClose={() => setPossessionCharacterId(null)}
+        />
+      )}
+      {diaryCharacterId && (
+        <CharacterDiary
+          isOpen
+          characterId={diaryCharacterId}
+          onClose={() => setDiaryCharacterId(null)}
+          onRequestReopen={setDiaryCharacterId}
+        />
+      )}
     </>
   );
 };

@@ -18,6 +18,8 @@ import { useOverlayBackHandler } from '../../contexts/useOverlayBackHandler';
 interface WorldSettingsManagerProps {
   isOpen: boolean;
   onClose: () => void;
+  /** 新UIの資料棚で作業画面の横に並べて開く */
+  docked?: boolean;
 }
 
 /** 世界観の9つの基盤カテゴリ（一括生成対象。'other'は含めない） */
@@ -80,7 +82,7 @@ const categoryLabels: Record<WorldSetting['category'], { label: string; color: s
   other: { label: 'その他', color: 'bg-gray-500' },
 };
 
-export const WorldSettingsManager: React.FC<WorldSettingsManagerProps> = ({ isOpen, onClose }) => {
+export const WorldSettingsManager: React.FC<WorldSettingsManagerProps> = ({ isOpen, onClose, docked = false }) => {
   const { currentProject, updateProject } = useProject();
   const { showError, showWarning, showSuccess } = useToast();
   const { modalRef } = useModalNavigation({
@@ -647,6 +649,7 @@ export const WorldSettingsManager: React.FC<WorldSettingsManagerProps> = ({ isOp
   return (
     <>
       <Modal
+        docked={docked}
         isOpen={isOpen}
         onClose={onClose}
         title={

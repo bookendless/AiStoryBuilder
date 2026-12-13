@@ -23,6 +23,8 @@ import {
 interface TimelineViewerProps {
   isOpen: boolean;
   onClose: () => void;
+  /** 新UIの資料棚で作業画面の横に並べて開く */
+  docked?: boolean;
 }
 
 const categoryIcons: Record<TimelineEvent['category'], typeof BookOpen> = {
@@ -39,7 +41,7 @@ const categoryColors: Record<TimelineEvent['category'], string> = {
   other: 'bg-gray-500',
 };
 
-export const TimelineViewer: React.FC<TimelineViewerProps> = ({ isOpen, onClose }) => {
+export const TimelineViewer: React.FC<TimelineViewerProps> = ({ isOpen, onClose, docked = false }) => {
   const { currentProject, updateProject } = useProject();
   const { showError, showWarning, showSuccess, showInfo } = useToast();
   const { modalRef } = useModalNavigation({
@@ -754,6 +756,7 @@ export const TimelineViewer: React.FC<TimelineViewerProps> = ({ isOpen, onClose 
   return (
     <>
       <Modal
+        docked={docked}
         isOpen={isOpen}
         onClose={onClose}
         title={

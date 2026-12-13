@@ -32,9 +32,11 @@ import { PayoffResultModal } from './foreshadowing/components/modals/PayoffResul
 interface ForeshadowingTrackerProps {
   isOpen: boolean;
   onClose: () => void;
+  /** 新UIの資料棚で作業画面の横に並べて開く */
+  docked?: boolean;
 }
 
-export const ForeshadowingTracker: React.FC<ForeshadowingTrackerProps> = ({ isOpen, onClose }) => {
+export const ForeshadowingTracker: React.FC<ForeshadowingTrackerProps> = ({ isOpen, onClose, docked = false }) => {
   const { currentProject } = useProject();
   const { modalRef } = useModalNavigation({ isOpen, onClose });
 
@@ -78,6 +80,7 @@ export const ForeshadowingTracker: React.FC<ForeshadowingTrackerProps> = ({ isOp
   return (
     <>
       <Modal
+        docked={docked}
         isOpen={isOpen}
         onClose={onClose}
         title={

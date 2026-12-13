@@ -7,6 +7,10 @@ import { useToast } from '../useToast';
 import { ChapterFormModal } from './chapter/ChapterFormModal';
 import { ChapterHistoryModal } from './chapter/ChapterHistoryModal';
 import { ChapterList } from './chapter/ChapterList';
+import { useNewUi } from '../../constants/newUi';
+import { ChapterLensBar } from '../station/ChapterLensBar';
+import { useChapterLenses } from '../station/useChapterLenses';
+import { chapterLensMarks } from '../station/chapterLens';
 import { ChapterEnhanceModal, EnhanceResultPayload } from './chapter/ChapterEnhanceModal';
 import { ChapterSplitPreview } from './chapter/ChapterSplitPreview';
 import { ChapterDraftSplitModal } from './chapter/ChapterDraftSplitModal';
@@ -33,6 +37,12 @@ interface ChapterStepProps {
 
 export const ChapterStep: React.FC<ChapterStepProps> = ({ onNavigateToStep }) => {
   const { currentProject, updateProject, deleteChapter } = useProject();
+  const [newUi] = useNewUi();
+  const [lenses, toggleLens] = useChapterLenses();
+  const lensMarks = useMemo(
+    () => (newUi && currentProject ? chapterLensMarks(currentProject, lenses) : undefined),
+    [newUi, currentProject, lenses],
+  );
   const { settings: aiSettings, isConfigured } = useAI();
   const { showSuccess, showError } = useToast();
 
@@ -938,6 +948,9 @@ export const ChapterStep: React.FC<ChapterStepProps> = ({ onNavigateToStep }) =>
               </div>
             )}
 
+            {/* 新UIの検査レンズ */}
+            {newUi && <ChapterLensBar project={currentProject} lenses={lenses} onToggle={toggleLens} />}
+
             {/* 折りたたみコントロール */}
             {currentProject.chapters.length > 0 && (
               <div className="mt-3 flex items-center justify-between">
@@ -954,6 +967,7 @@ export const ChapterStep: React.FC<ChapterStepProps> = ({ onNavigateToStep }) =>
           {/* Chapters List */}
           <div className="p-6">
             <ChapterList
+              lensMarks={lensMarks}
               filteredChapters={filteredChapters}
               searchQuery={searchQuery}
               expandedChapters={expandedChapters}
