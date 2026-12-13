@@ -103,6 +103,8 @@ export interface Project {
         ms5?: string; // 手がかりの統合
         ms6?: string; // 解決（真相解明）
         ms7?: string; // エピローグ
+        /** 新UIの構成の駅の「緊張の曲線」。枠組みごとに、段階の数だけ 0〜100 の値。なければ型どおりの起伏を使う */
+        tension?: Partial<Record<'kishotenketsu' | 'three-act' | 'four-act' | 'heroes-journey' | 'beat-sheet' | 'mystery-suspense', number[]>>;
     };
     evaluations?: SavedEvaluation[];
     synopsis: string;

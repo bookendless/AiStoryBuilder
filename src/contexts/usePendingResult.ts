@@ -28,6 +28,14 @@ export interface PendingResult {
   onRegenerateWithSelections?: (selections: CreativePointSelection[]) => void | Promise<void>;
   /** 新UIの章立ての絵コンテで、盤の上に並べて比べられる章立て案 */
   boardPlan?: BoardPlanChapter[];
+  /** 新UIの構成のビート盤で、段階ごとに比べられる構成案 */
+  plotPlan?: PlotPlan;
+}
+
+/** 構成案。structure は枠組みのキー、fields は段階キー → 内容 */
+export interface PlotPlan {
+  structure: string;
+  fields: Record<string, string>;
 }
 
 /** 章立て案の1章。stage は構成の段階キー（決まらなければ空文字） */
@@ -55,6 +63,7 @@ export interface ProposeResultInput {
   creativePoints?: CreativePoint[];
   onRegenerateWithSelections?: (selections: CreativePointSelection[]) => void | Promise<void>;
   boardPlan?: BoardPlanChapter[];
+  plotPlan?: PlotPlan;
 }
 
 export interface PendingResultContextType {

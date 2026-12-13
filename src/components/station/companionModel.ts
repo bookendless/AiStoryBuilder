@@ -3,6 +3,14 @@ import { usePendingResult } from '../../contexts/usePendingResult';
 import type { Project } from '../../types/project/project';
 import type { Station } from './stationModel';
 import type { CompanionMode, StationSelection } from './selection';
+import { STRUCTURE_STAGES } from './chapterBoardModel';
+
+/** 構成の段階キーの名前（今の枠組みで探し、なければ全部の枠組みから） */
+function stageLabel(key: string, project: Project | null): string {
+  const s = project?.plot?.structure;
+  const own = s ? STRUCTURE_STAGES[s]?.find(x => x.key === key) : undefined;
+  return (own ?? Object.values(STRUCTURE_STAGES).flat().find(x => x.key === key))?.label ?? key;
+}
 
 export const COMPANION_LABELS: Record<CompanionMode, string> = {
   next: '次の一手',
@@ -23,6 +31,7 @@ export function describeSelection(sel: StationSelection, project: Project | null
     const c = i >= 0 ? project?.chapters[i] : undefined;
     return c ? `第${i + 1}章「${c.title || '無題'}」` : '章（見つかりません）';
   }
+  if (sel.kind === 'stage') return `構成の段階「${stageLabel(sel.key, project)}」`;
   const t = sel.text.replace(/\s+/g, ' ');
   return `文：「${t.length > 24 ? `${t.slice(0, 24)}…` : t}」`;
 }
@@ -79,6 +88,14 @@ export function quickAsksFor(station: Station | null, sel: StationSelection, pro
       ...base,
     ];
   }
+  if (sel?.kind === 'stage') {
+    const label = stageLabel(sel.key, project);
+    return [
+      { label: 'この段階の役目は？', text: `構成の「${label}」の段階は、物語全体の中で役目を果たせていますか。弱ければ強める案もください。` },
+      { label: '前後とのつながり', text: `構成の「${label}」は、前後の段階と自然につながっていますか。` },
+      ...base,
+    ];
+  }
   return base;
 }
 
@@ -92,6 +109,10 @@ export function describeSituation(station: Station | null, sel: StationSelection
   if (sel?.kind === 'chapter') {
     const c = project?.chapters.find(x => x.id === sel.id);
     if (c) lines.push(`選んでいる章：${describeSelection(sel, project)}\n概要：${c.summary || '（空）'}`);
+  }
+  if (sel?.kind === 'stage') {
+    const v = (project?.plot as unknown as Record<string, unknown> | undefined)?.[sel.key];
+    lines.push(`選んでいる構成の段階：${stageLabel(sel.key, project)}\n内容：${typeof v === 'string' && v.trim() ? v.slice(0, 600) : '（空）'}`);
   }
   return lines.join('\n');
 }
