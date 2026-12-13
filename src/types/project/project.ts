@@ -108,6 +108,11 @@ export interface Project {
     };
     evaluations?: SavedEvaluation[];
     synopsis: string;
+    /** 新UIのあらすじの駅（段落レール）で、synopsis のどの段落が構成のどの段階かを覚えておく。本文は synopsis が正 */
+    synopsisStages?: {
+        structure: string;
+        paras: { text: string; stage: string | null; tentative?: boolean }[];
+    };
     chapters: Chapter[];
     draft: string;
     createdAt: Date;
