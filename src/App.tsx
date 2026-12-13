@@ -583,7 +583,7 @@ const AppContent: React.FC = () => {
               <div className={`flex-1 min-w-0 overflow-hidden transition-all duration-300 ${currentStep === 'home'
                 ? 'ml-0'
                 : newUi ? 'ml-0' : 'ml-0 lg:ml-64'
-                } ${currentStep === 'home' ? 'mr-0' : newUi ? (isToolsSidebarCollapsed ? 'mr-0 lg:mr-16' : 'mr-0 lg:mr-72') : 'mr-0 lg:mr-64'
+                } ${currentStep === 'home' ? 'mr-0' : newUi ? (isToolsSidebarCollapsed ? 'mr-0 lg:mr-12' : 'mr-0 lg:mr-[22rem]') : 'mr-0 lg:mr-64'
                 }`}>
                 <Header
                   isDarkMode={isDarkMode}

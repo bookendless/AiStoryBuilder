@@ -27,7 +27,7 @@ const NEEDS_CHARACTER: ToolId[] = ['possessionChat', 'characterDiary'];
 interface StationToolsPanelProps {
   currentStep: Step;
   /** この駅の AI 支援パネル（既存の各ステップ用パネル） */
-  assistContent: React.ReactNode;
+  assistContent: React.ReactNode | null;
   featureFlags: Partial<Record<FeatureKey, boolean>>;
   onOpenTool: (tool: ToolId, characterId?: string) => void;
   /** 付箋の操作（道具を開く・物語状態を確定する・駅を移る） */
@@ -189,6 +189,7 @@ export const StationToolsPanel: React.FC<StationToolsPanelProps> = ({
       })}
 
       {/* 各ステップの AI 支援パネルは長いので、道具の時期の一覧の後に置く */}
+      {assistContent && (
       <section className="mb-2" aria-label="この駅のAI支援">
         <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
           <button
@@ -204,6 +205,7 @@ export const StationToolsPanel: React.FC<StationToolsPanelProps> = ({
           {assistOpen && <div className="border-t border-gray-200 dark:border-gray-700">{assistContent}</div>}
         </div>
       </section>
+      )}
     </div>
   );
 };

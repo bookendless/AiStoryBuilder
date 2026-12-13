@@ -36,6 +36,29 @@ import { useErrorHandler } from '../../hooks/useErrorHandler';
 import { StepNavigation } from '../common/StepNavigation';
 import { RubyText } from '../common/RubyText';
 import { Step } from '../../App';
+import { useNewUi } from '../../constants/newUi';
+import { useGeneration } from '../../contexts/useGeneration';
+import { DraftAssistantPanel } from '../tools/DraftAssistantPanel';
+import {
+  ChapterRail,
+  ScriptBar,
+  ChapterHead,
+  EmptyChapterPrompt,
+  DoneBand,
+  SelectionToolbar,
+  BulkDraftDialog,
+} from '../station/DraftStation';
+import { sendDraftCommand, RewriteDirection, chapterStates } from '../station/draftCommands';
+import {
+  useStationSelection,
+  setStationSelection,
+  clearStationSelection,
+  getStationSelection,
+  requestCompanion,
+  TEXT_ACTION_EVENT,
+  TextAction,
+} from '../station/selection';
+import { requestOpenTool, requestOpenNarrative } from '../station/stationModel';
 import type {
   ChapterHistoryEntry,
   HistoryEntryType,
@@ -48,7 +71,8 @@ interface DraftStepProps {
 
 export const DraftStep: React.FC<DraftStepProps> = ({ onNavigateToStep }) => {
   const { currentProject, updateProject, createManualBackup } = useProject();
-  const { showError, showSuccess, showWarning } = useToast();
+  const { showError, showSuccess, showWarning, showInfo } = useToast();
+  const [newUi] = useNewUi();
   const { handleDatabaseError } = useErrorHandler();
 
   // State variables
@@ -606,6 +630,87 @@ export const DraftStep: React.FC<DraftStepProps> = ({ onNavigateToStep }) => {
   // 章全体改善とSelf-RefineはuseAIGenerationフックに移動済み
   // 全章生成の進捗・キャンセルUIはDraftAssistantPanelで管理される
 
+  // ---- 新UI：執筆の駅 ----
+  const { isKeyActive } = useGeneration();
+  const isDraftBusy = !!currentProject && isKeyActive(`${currentProject.id}:draft:main`);
+  const stationSel = useStationSelection();
+  const [selfStart, setSelfStart] = useState<Record<string, boolean>>({});
+  const [isBulkOpen, setIsBulkOpen] = useState(false);
+  const [isChapterAiOpen, setIsChapterAiOpen] = useState(false);
+  const [toolbarPos, setToolbarPos] = useState<{ left: number; top: number } | null>(null);
+  const editorWrapRef = useRef<HTMLDivElement | null>(null);
+  // 空の章の入口から本文の欄に切り替わったときに、選択の見張りを付け直す
+  const draftIsEmpty = draft === '';
+
+  // 本文の選択を「選択中」に写す
+  useEffect(() => {
+    if (!newUi || !selectedChapter) return;
+    const wrap = editorWrapRef.current;
+    const textarea = mainEditorRef.current?.getTextareaRef() ?? wrap?.querySelector('textarea') ?? null;
+    if (!wrap || !textarea) return;
+    const sync = (e?: MouseEvent | KeyboardEvent) => {
+      const { selectionStart: start, selectionEnd: end, value } = textarea;
+      if (start === end) {
+        const cur = getStationSelection();
+        if (cur?.kind === 'text') clearStationSelection();
+        setToolbarPos(null);
+        return;
+      }
+      const text = value.slice(start, end);
+      if (!text.trim()) return;
+      setStationSelection({ kind: 'text', chapterId: selectedChapter, text, start, end });
+      const box = wrap.getBoundingClientRect();
+      const tBox = textarea.getBoundingClientRect();
+      const x = e && 'clientX' in e ? e.clientX : tBox.left + 40;
+      const y = e && 'clientY' in e ? e.clientY : tBox.top + 8;
+      setToolbarPos({
+        left: Math.max(4, Math.min(box.width - 360, x - box.left - 140)),
+        top: Math.max(0, y - box.top - 48),
+      });
+    };
+    const onMouseUp = (e: MouseEvent) => window.setTimeout(() => sync(e), 0);
+    const onKeyUp = (e: KeyboardEvent) => { if (e.shiftKey || e.key.startsWith('Arrow')) sync(e); };
+    textarea.addEventListener('mouseup', onMouseUp);
+    textarea.addEventListener('keyup', onKeyUp);
+    return () => {
+      textarea.removeEventListener('mouseup', onMouseUp);
+      textarea.removeEventListener('keyup', onKeyUp);
+    };
+  }, [newUi, selectedChapter, selfStart, draftIsEmpty]);
+
+  // 選択が外れたら、浮かぶボタンも消し、本文の選択も解く（Esc や「選択を外す」から）
+  useEffect(() => {
+    if (stationSel?.kind === 'text' && stationSel.chapterId === selectedChapter) return;
+    setToolbarPos(null);
+    const textarea = mainEditorRef.current?.getTextareaRef() ?? editorWrapRef.current?.querySelector('textarea');
+    if (textarea && textarea.selectionStart !== textarea.selectionEnd) textarea.setSelectionRange(textarea.selectionEnd, textarea.selectionEnd);
+  }, [stationSel, selectedChapter]);
+
+  // 章を移ったら、前の章の本文の選択は外す
+  useEffect(() => {
+    const cur = getStationSelection();
+    if (cur?.kind === 'text') clearStationSelection();
+  }, [selectedChapter]);
+
+  const textActionRef = useRef<(a: TextAction, direction?: RewriteDirection) => void>(() => {});
+  textActionRef.current = (action: TextAction, direction: RewriteDirection = 'natural') => {
+    const sel = getStationSelection();
+    if (action === 'proofread') { setIsProofreadOpen(true); return; }
+    if (action === 'ask') {
+      requestCompanion({ mode: 'ai', ask: '選んでいる本文の場面で、登場人物がそれぞれ何を考え、何を感じているかを、人物ごとに短く教えてください。' });
+      return;
+    }
+    if (sel?.kind !== 'text') return;
+    sendDraftCommand({ action: 'rewrite', chapterId: sel.chapterId, start: sel.start, end: sel.end, text: sel.text, direction });
+    showInfo('書き直し案を作っています。できたら受け取り箱に届きます');
+  };
+  useEffect(() => {
+    if (!newUi) return;
+    const handler = (e: Event) => textActionRef.current((e as CustomEvent<TextAction>).detail);
+    window.addEventListener(TEXT_ACTION_EVENT, handler);
+    return () => window.removeEventListener(TEXT_ACTION_EVENT, handler);
+  }, [newUi]);
+
   // プロジェクトが存在しない場合の表示
   if (!currentProject) {
     return (
@@ -682,6 +787,365 @@ export const DraftStep: React.FC<DraftStepProps> = ({ onNavigateToStep }) => {
       onNavigateToStep('review');
     }
   };
+
+  const mainEditorEl = (
+            <MainEditor
+      ref={mainEditorRef}
+      selectedChapterId={selectedChapter}
+      currentChapter={currentChapter}
+      draft={draft}
+      onDraftChange={(value) => {
+        const newContent = value;
+        setDraft(newContent);
+
+        // 即座にchapterDraftsを更新（保存はしない）
+        if (selectedChapter) {
+          setChapterDrafts(prev => ({
+            ...prev,
+            [selectedChapter]: newContent
+          }));
+
+          // 自動保存のタイマーを設定（2秒後に保存）
+          if (autoSaveTimeoutRef.current) {
+            clearTimeout(autoSaveTimeoutRef.current);
+          }
+
+          autoSaveTimeoutRef.current = window.setTimeout(() => {
+            if (selectedChapter) {
+              void handleSaveChapterDraft(selectedChapter, undefined, true).catch(() => { /* hook reports save errors */ });
+            }
+          }, 2000);
+        }
+      }}
+      mainFontSize={mainFontSize}
+      mainLineHeight={mainLineHeight}
+      mainTextareaHeight={mainTextareaHeight}
+      wordCount={wordCount}
+      lastSavedAt={lastSavedAt}
+      selectedChapter={selectedChapter}
+      onSave={async () => {
+        if (selectedChapter) {
+          try { await handleSaveChapterDraft(selectedChapter, undefined, false); } catch { return; }
+          setToastMessage('保存しました');
+          setTimeout(() => {
+            setToastMessage(null);
+          }, 3000);
+        }
+      }}
+      onOpenViewer={handleOpenViewer}
+      onExportChapter={handleExportChapter}
+      onOpenProofread={() => setIsProofreadOpen(true)}
+      isVerticalWriting={isVerticalWriting}
+      isZenMode={isZenMode}
+      onExitZenMode={() => setIsZenMode(false)}
+    />
+  );
+
+  const trailingEls = (
+    <>
+      {/* 校正チェックモーダル */}
+      <ProofreadModal
+        isOpen={isProofreadOpen}
+        onClose={() => setIsProofreadOpen(false)}
+        draft={draft}
+        projectId={currentProject?.id}
+        chapterId={selectedChapter || undefined}
+        onApply={(newText) => {
+          setDraft(newText);
+          if (selectedChapter) {
+            setChapterDrafts(prev => ({
+              ...prev,
+              [selectedChapter]: newText,
+            }));
+            void handleSaveChapterDraft(selectedChapter, newText, false).catch(() => { /* hook reports save errors */ });
+          }
+        }}
+      />
+
+      {/* バックアップ説明モーダル */}
+      <BackupDescriptionModal
+        isOpen={showBackupModal}
+        onClose={() => setShowBackupModal(false)}
+        onConfirm={handleConfirmBackup}
+        defaultDescription="草案作業時のバックアップ"
+      />
+
+      {/* フルスクリーンプレビュー */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 bg-white dark:bg-gray-900 flex flex-col">
+          {/* ヘッダー */}
+          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex-shrink-0">
+            <div className="flex items-center space-x-3">
+              <div className="bg-gradient-to-br from-green-500 to-emerald-600 w-8 h-8 rounded-full flex items-center justify-center">
+                <PenTool className="h-4 w-4 text-white" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white font-['Noto_Sans_JP']">
+                  {currentChapter ? `${currentChapter.title} のプレビュー` : '草案プレビュー'}
+                </h3>
+                <p className="text-sm text-gray-600 dark:text-gray-400 font-['Noto_Sans_JP']">
+                  {modalDraft.length.toLocaleString()} 文字
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={() => setIsVerticalWriting(!isVerticalWriting)}
+                className="flex items-center space-x-2 px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors font-['Noto_Sans_JP'] text-sm"
+              >
+                {isVerticalWriting ? (
+                  <>
+                    <AlignLeft className="h-4 w-4" />
+                    <span>横書き</span>
+                  </>
+                ) : (
+                  <>
+                    <AlignJustify className="h-4 w-4" />
+                    <span>縦書き</span>
+                  </>
+                )}
+              </button>
+              <button
+                onClick={handleCloseModal}
+                className="flex items-center space-x-2 px-4 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-['Noto_Sans_JP'] text-sm"
+              >
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+                <span>閉じる</span>
+              </button>
+            </div>
+          </div>
+
+          {/* テキストプレビュー領域（フルスクリーン） */}
+          <div className="flex-1 overflow-hidden p-4 sm:p-6 lg:p-8">
+            <div className="h-full w-full border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800 overflow-hidden">
+              <div
+                ref={verticalPreviewRef}
+                className={`h-full w-full p-6 sm:p-8 lg:p-12 ${isVerticalWriting ? 'font-serif-jp' : "font-['Noto_Sans_JP']"} text-gray-900 dark:text-white leading-relaxed overflow-auto whitespace-pre-wrap`}
+                style={{
+                  lineHeight: isVerticalWriting ? '2.2' : '2.0',
+                  letterSpacing: isVerticalWriting ? '0.05em' : '0.02em',
+                  fontSize: isVerticalWriting ? '1.125rem' : '1rem',
+                  writingMode: isVerticalWriting ? 'vertical-rl' : 'horizontal-tb',
+                  textOrientation: isVerticalWriting ? 'upright' : 'mixed',
+                }}
+              >
+                {modalDraft ? (
+                  <RubyText text={modalDraft} />
+                ) : (
+                  <div className="text-gray-400 dark:text-gray-500 italic text-center mt-20">
+                    草案がまだ作成されていません。メインエディタで執筆を開始してください。
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {/* トースト通知 */}
+      {toastMessage && (
+        <Toast
+          message={toastMessage}
+          type="success"
+          onClose={() => setToastMessage(null)}
+        />
+      )}
+
+      {/* 表示設定ポップオーバー（portal: overflow-hidden を回避） */}
+      {isDisplaySettingsOpen && settingsBtnRef.current && ReactDOM.createPortal(
+        <div
+          ref={displaySettingsRef}
+          className="fixed z-[200] w-80 max-h-[calc(100vh-16px)] flex flex-col overflow-hidden bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-200 dark:border-gray-700"
+          style={displaySettingsPosition
+            ? { left: displaySettingsPosition.x, top: displaySettingsPosition.y }
+            : {
+              // 実寸計測が終わるまでの初期位置。直後にフックが画面内へ丸める
+              top: settingsBtnRef.current.getBoundingClientRect().bottom + 4,
+              right: window.innerWidth - settingsBtnRef.current.getBoundingClientRect().right,
+            }}
+        >
+          {/* 掴みバー。本文がスクロールしても消えないようスクロール領域の外に置く */}
+          <div
+            className={`shrink-0 flex items-center justify-center px-4 pt-2.5 pb-1 select-none touch-none ${isDisplaySettingsDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+            onPointerDown={startDisplaySettingsDrag}
+            onDoubleClick={resetDisplaySettingsPosition}
+            title="ドラッグで移動 / ダブルクリックで元の位置に戻す"
+            aria-hidden="true"
+          >
+            <GripHorizontal className="h-4 w-4 text-gray-400 dark:text-gray-500" />
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">
+            <DisplaySettingsPanel
+              mainFontSize={mainFontSize}
+              setMainFontSize={setMainFontSize}
+              mainLineHeight={mainLineHeight}
+              setMainLineHeight={setMainLineHeight}
+              mainTextareaHeight={mainTextareaHeight}
+              adjustMainTextareaHeight={adjustMainTextareaHeight}
+              setMainTextareaHeight={setMainTextareaHeight}
+              handleResetDisplaySettings={() => {
+                setMainFontSize(MODAL_DEFAULT_FONT_SIZE);
+                setMainLineHeight(MODAL_DEFAULT_LINE_HEIGHT);
+                setMainTextareaHeight(MODAL_TEXTAREA_DEFAULT_HEIGHT);
+              }}
+              mainControlButtonBase={mainControlButtonBase}
+              mainControlButtonActive={mainControlButtonActive}
+              isVerticalWriting={isVerticalWriting}
+              setIsVerticalWriting={setIsVerticalWriting}
+              isZenMode={isZenMode}
+              setIsZenMode={setIsZenMode}
+              onDragHandlePointerDown={startDisplaySettingsDrag}
+              onDragHandleDoubleClick={resetDisplaySettingsPosition}
+              isPanelDragging={isDisplaySettingsDragging}
+            />
+          </div>
+        </div>,
+        document.body
+      )}
+    </>
+  );
+
+  if (newUi) {
+    const states = chapterStates(currentProject);
+    const chapterIndex = currentProject.chapters.findIndex(c => c.id === selectedChapter);
+    const hasText = !!draft.trim();
+    const showEmpty = !!currentChapter && !hasText && !selfStart[currentChapter.id];
+    const generateHere = () => { if (selectedChapter) sendDraftCommand({ action: 'generate', chapterId: selectedChapter }); };
+    const selectedCharacterId = stationSel?.kind === 'character' ? stationSel.id : null;
+    return (
+      <div className="space-y-3">
+        {/* 駅の看板 */}
+        <div className="flex flex-wrap items-center gap-3 font-['Noto_Sans_JP']">
+          <span className="w-7 h-7 rounded-lg bg-emerald-600 flex items-center justify-center" aria-hidden="true"><PenTool className="h-4 w-4 text-white" /></span>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">執筆</h1>
+          <span className="text-sm text-gray-500 dark:text-gray-400">本文を書く</span>
+          <span className="ml-auto flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+            草案 {currentProject.chapters.filter(c => states[c.id] !== 'empty').length}/{currentProject.chapters.length}章
+            <span className="w-24 h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+              <span className="block h-full bg-emerald-500" style={{ width: `${(currentProject.chapters.filter(c => states[c.id] !== 'empty').length / currentProject.chapters.length) * 100}%` }} />
+            </span>
+          </span>
+          <button type="button" onClick={handleCreateManualBackup} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700">
+            <Save className="h-3.5 w-3.5" />バックアップ
+          </button>
+        </div>
+
+        <div className="flex flex-col lg:flex-row lg:items-start gap-4">
+          <ChapterRail
+            project={currentProject}
+            selectedId={selectedChapter}
+            states={states}
+            onSelect={(id) => { void handleChapterSelect(id); }}
+            onBulk={() => setIsBulkOpen(true)}
+          />
+
+          <div className="flex-1 min-w-0 space-y-3">
+            {currentChapter && (
+              <>
+                <ScriptBar
+                  project={currentProject}
+                  chapter={currentChapter}
+                  index={chapterIndex}
+                  selectedCharacterId={selectedCharacterId}
+                  onPickCharacter={(id) => {
+                    if (selectedCharacterId === id) clearStationSelection();
+                    else { setStationSelection({ kind: 'character', id }); requestCompanion({ mode: 'sel' }); }
+                  }}
+                  trailing={
+                    <button
+                      ref={settingsBtnRef}
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setIsDisplaySettingsOpen(prev => !prev); }}
+                      className={`p-1.5 rounded-lg ${isDisplaySettingsOpen ? 'bg-ai-100 dark:bg-ai-900/30 text-ai-600' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                      title="表示設定"
+                      aria-label="表示設定"
+                    >
+                      <Settings className="h-4 w-4" />
+                    </button>
+                  }
+                />
+                <ChapterHead
+                  chapter={currentChapter}
+                  index={chapterIndex}
+                  charCount={wordCount}
+                  hasText={hasText}
+                  busy={isDraftBusy}
+                  narrative={!!currentProject.narrativeMemory?.enabled}
+                  onGenerate={generateHere}
+                />
+              </>
+            )}
+
+            {showEmpty && currentChapter && (
+              <EmptyChapterPrompt
+                index={chapterIndex}
+                busy={isDraftBusy}
+                onGenerate={generateHere}
+                onSelf={() => setSelfStart(prev => ({ ...prev, [currentChapter.id]: true }))}
+              />
+            )}
+
+            <div ref={editorWrapRef} className={`relative ${showEmpty ? 'hidden' : ''}`}>
+              {mainEditorEl}
+              {toolbarPos && selectedChapter && (
+                <SelectionToolbar
+                  pos={toolbarPos}
+                  onRewrite={(d) => textActionRef.current('rewrite', d)}
+                  onContinue={() => { sendDraftCommand({ action: 'continue', chapterId: selectedChapter }); showInfo('続きを書いています'); }}
+                  onProofread={() => textActionRef.current('proofread')}
+                  onAsk={() => textActionRef.current('ask')}
+                  onClose={() => { clearStationSelection(); setToolbarPos(null); }}
+                />
+              )}
+            </div>
+
+            {currentChapter && (
+              <DoneBand
+                project={currentProject}
+                chapter={currentChapter}
+                state={states[currentChapter.id]}
+                onConfirmState={() => requestOpenNarrative(currentChapter.id)}
+                onCheck={() => requestOpenTool('consistencyGuard')}
+                onDiary={(id) => window.dispatchEvent(new CustomEvent('station:open-diary', { detail: id }))}
+                onWhatIf={() => requestOpenTool('whatIfLab')}
+              />
+            )}
+
+            {selectedChapter && !isZenMode && (
+              <ForeshadowingPanel
+                currentChapterId={selectedChapter}
+                isCollapsed={isForeshadowingPanelCollapsed}
+                onToggleCollapse={() => setIsForeshadowingPanelCollapsed(prev => !prev)}
+              />
+            )}
+
+            {/* 草案のAI機能の本体。見出し行や選んだ文のボタンはここに頼む。畳んでも生成を続けるよう、隠すだけにする */}
+            <section className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 font-['Noto_Sans_JP']">
+              <button
+                type="button"
+                onClick={() => setIsChapterAiOpen(v => !v)}
+                aria-expanded={isChapterAiOpen}
+                className="w-full flex items-center gap-2 px-4 py-3 text-sm font-bold text-gray-900 dark:text-white"
+              >
+                {isChapterAiOpen ? <ChevronUp className="h-4 w-4 text-gray-400" /> : <ChevronDown className="h-4 w-4 text-gray-400" />}
+                この章のAI（改善・文体・指示・履歴）
+              </button>
+              <div className={isChapterAiOpen ? 'border-t border-gray-200 dark:border-gray-700 p-3' : 'hidden'}>
+                <DraftAssistantPanel onOpenNarrativeState={requestOpenNarrative} />
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <BulkDraftDialog open={isBulkOpen} project={currentProject} states={states} onClose={() => setIsBulkOpen(false)} />
+        {trailingEls}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -887,56 +1351,7 @@ export const DraftStep: React.FC<DraftStepProps> = ({ onNavigateToStep }) => {
               </div>
             )}
 
-            <MainEditor
-              ref={mainEditorRef}
-              selectedChapterId={selectedChapter}
-              currentChapter={currentChapter}
-              draft={draft}
-              onDraftChange={(value) => {
-                const newContent = value;
-                setDraft(newContent);
-
-                // 即座にchapterDraftsを更新（保存はしない）
-                if (selectedChapter) {
-                  setChapterDrafts(prev => ({
-                    ...prev,
-                    [selectedChapter]: newContent
-                  }));
-
-                  // 自動保存のタイマーを設定（2秒後に保存）
-                  if (autoSaveTimeoutRef.current) {
-                    clearTimeout(autoSaveTimeoutRef.current);
-                  }
-
-                  autoSaveTimeoutRef.current = window.setTimeout(() => {
-                    if (selectedChapter) {
-                      void handleSaveChapterDraft(selectedChapter, undefined, true).catch(() => { /* hook reports save errors */ });
-                    }
-                  }, 2000);
-                }
-              }}
-              mainFontSize={mainFontSize}
-              mainLineHeight={mainLineHeight}
-              mainTextareaHeight={mainTextareaHeight}
-              wordCount={wordCount}
-              lastSavedAt={lastSavedAt}
-              selectedChapter={selectedChapter}
-              onSave={async () => {
-                if (selectedChapter) {
-                  try { await handleSaveChapterDraft(selectedChapter, undefined, false); } catch { return; }
-                  setToastMessage('保存しました');
-                  setTimeout(() => {
-                    setToastMessage(null);
-                  }, 3000);
-                }
-              }}
-              onOpenViewer={handleOpenViewer}
-              onExportChapter={handleExportChapter}
-              onOpenProofread={() => setIsProofreadOpen(true)}
-              isVerticalWriting={isVerticalWriting}
-              isZenMode={isZenMode}
-              onExitZenMode={() => setIsZenMode(false)}
-            />
+            {mainEditorEl}
 
             {/* 伏線パネル */}
             {selectedChapter && !isZenMode && (
@@ -953,169 +1368,7 @@ export const DraftStep: React.FC<DraftStepProps> = ({ onNavigateToStep }) => {
       </div>
 
 
-      {/* 校正チェックモーダル */}
-      <ProofreadModal
-        isOpen={isProofreadOpen}
-        onClose={() => setIsProofreadOpen(false)}
-        draft={draft}
-        projectId={currentProject?.id}
-        chapterId={selectedChapter || undefined}
-        onApply={(newText) => {
-          setDraft(newText);
-          if (selectedChapter) {
-            setChapterDrafts(prev => ({
-              ...prev,
-              [selectedChapter]: newText,
-            }));
-            void handleSaveChapterDraft(selectedChapter, newText, false).catch(() => { /* hook reports save errors */ });
-          }
-        }}
-      />
-
-      {/* バックアップ説明モーダル */}
-      <BackupDescriptionModal
-        isOpen={showBackupModal}
-        onClose={() => setShowBackupModal(false)}
-        onConfirm={handleConfirmBackup}
-        defaultDescription="草案作業時のバックアップ"
-      />
-
-      {/* フルスクリーンプレビュー */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-white dark:bg-gray-900 flex flex-col">
-          {/* ヘッダー */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex-shrink-0">
-            <div className="flex items-center space-x-3">
-              <div className="bg-gradient-to-br from-green-500 to-emerald-600 w-8 h-8 rounded-full flex items-center justify-center">
-                <PenTool className="h-4 w-4 text-white" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-gray-900 dark:text-white font-['Noto_Sans_JP']">
-                  {currentChapter ? `${currentChapter.title} のプレビュー` : '草案プレビュー'}
-                </h3>
-                <p className="text-sm text-gray-600 dark:text-gray-400 font-['Noto_Sans_JP']">
-                  {modalDraft.length.toLocaleString()} 文字
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={() => setIsVerticalWriting(!isVerticalWriting)}
-                className="flex items-center space-x-2 px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors font-['Noto_Sans_JP'] text-sm"
-              >
-                {isVerticalWriting ? (
-                  <>
-                    <AlignLeft className="h-4 w-4" />
-                    <span>横書き</span>
-                  </>
-                ) : (
-                  <>
-                    <AlignJustify className="h-4 w-4" />
-                    <span>縦書き</span>
-                  </>
-                )}
-              </button>
-              <button
-                onClick={handleCloseModal}
-                className="flex items-center space-x-2 px-4 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-['Noto_Sans_JP'] text-sm"
-              >
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-                <span>閉じる</span>
-              </button>
-            </div>
-          </div>
-
-          {/* テキストプレビュー領域（フルスクリーン） */}
-          <div className="flex-1 overflow-hidden p-4 sm:p-6 lg:p-8">
-            <div className="h-full w-full border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800 overflow-hidden">
-              <div
-                ref={verticalPreviewRef}
-                className={`h-full w-full p-6 sm:p-8 lg:p-12 ${isVerticalWriting ? 'font-serif-jp' : "font-['Noto_Sans_JP']"} text-gray-900 dark:text-white leading-relaxed overflow-auto whitespace-pre-wrap`}
-                style={{
-                  lineHeight: isVerticalWriting ? '2.2' : '2.0',
-                  letterSpacing: isVerticalWriting ? '0.05em' : '0.02em',
-                  fontSize: isVerticalWriting ? '1.125rem' : '1rem',
-                  writingMode: isVerticalWriting ? 'vertical-rl' : 'horizontal-tb',
-                  textOrientation: isVerticalWriting ? 'upright' : 'mixed',
-                }}
-              >
-                {modalDraft ? (
-                  <RubyText text={modalDraft} />
-                ) : (
-                  <div className="text-gray-400 dark:text-gray-500 italic text-center mt-20">
-                    草案がまだ作成されていません。メインエディタで執筆を開始してください。
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-
-      {/* トースト通知 */}
-      {toastMessage && (
-        <Toast
-          message={toastMessage}
-          type="success"
-          onClose={() => setToastMessage(null)}
-        />
-      )}
-
-      {/* 表示設定ポップオーバー（portal: overflow-hidden を回避） */}
-      {isDisplaySettingsOpen && settingsBtnRef.current && ReactDOM.createPortal(
-        <div
-          ref={displaySettingsRef}
-          className="fixed z-[200] w-80 max-h-[calc(100vh-16px)] flex flex-col overflow-hidden bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-200 dark:border-gray-700"
-          style={displaySettingsPosition
-            ? { left: displaySettingsPosition.x, top: displaySettingsPosition.y }
-            : {
-              // 実寸計測が終わるまでの初期位置。直後にフックが画面内へ丸める
-              top: settingsBtnRef.current.getBoundingClientRect().bottom + 4,
-              right: window.innerWidth - settingsBtnRef.current.getBoundingClientRect().right,
-            }}
-        >
-          {/* 掴みバー。本文がスクロールしても消えないようスクロール領域の外に置く */}
-          <div
-            className={`shrink-0 flex items-center justify-center px-4 pt-2.5 pb-1 select-none touch-none ${isDisplaySettingsDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-            onPointerDown={startDisplaySettingsDrag}
-            onDoubleClick={resetDisplaySettingsPosition}
-            title="ドラッグで移動 / ダブルクリックで元の位置に戻す"
-            aria-hidden="true"
-          >
-            <GripHorizontal className="h-4 w-4 text-gray-400 dark:text-gray-500" />
-          </div>
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">
-            <DisplaySettingsPanel
-              mainFontSize={mainFontSize}
-              setMainFontSize={setMainFontSize}
-              mainLineHeight={mainLineHeight}
-              setMainLineHeight={setMainLineHeight}
-              mainTextareaHeight={mainTextareaHeight}
-              adjustMainTextareaHeight={adjustMainTextareaHeight}
-              setMainTextareaHeight={setMainTextareaHeight}
-              handleResetDisplaySettings={() => {
-                setMainFontSize(MODAL_DEFAULT_FONT_SIZE);
-                setMainLineHeight(MODAL_DEFAULT_LINE_HEIGHT);
-                setMainTextareaHeight(MODAL_TEXTAREA_DEFAULT_HEIGHT);
-              }}
-              mainControlButtonBase={mainControlButtonBase}
-              mainControlButtonActive={mainControlButtonActive}
-              isVerticalWriting={isVerticalWriting}
-              setIsVerticalWriting={setIsVerticalWriting}
-              isZenMode={isZenMode}
-              setIsZenMode={setIsZenMode}
-              onDragHandlePointerDown={startDisplaySettingsDrag}
-              onDragHandleDoubleClick={resetDisplaySettingsPosition}
-              isPanelDragging={isDisplaySettingsDragging}
-            />
-          </div>
-        </div>,
-        document.body
-      )}
+      {trailingEls}
     </div>
   );
 };

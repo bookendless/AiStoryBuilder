@@ -19,16 +19,24 @@ interface Message {
 interface ChatAssistantProps {
   isOpen: boolean;
   onClose: () => void;
+  /** 新UIの相棒パネルの中に、モーダルではなくそのまま置く */
+  inline?: boolean;
+  /** いまの作業（駅・選択中のもの）。AIに前提として渡す */
+  situation?: string;
+  /** 開いたらすぐ送る質問。id が変わるたびに1回送る */
+  ask?: { id: number; text: string };
+  /** 新UIで上に並べる、駅ごとの定番の頼みごと */
+  quickAsks?: { label: string; text: string }[];
 }
 
-export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose }) => {
+export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose, inline = false, situation, ask, quickAsks }) => {
   const { modalRef } = useModalNavigation({
-    isOpen,
+    isOpen: isOpen && !inline,
     onClose,
   });
 
   // Android戻るボタン対応
-  useOverlayBackHandler(isOpen, onClose, 'chat-assistant-modal', 80);
+  useOverlayBackHandler(isOpen && !inline, onClose, 'chat-assistant-modal', 80);
 
   const { settings, isConfigured } = useAI();
   const { currentProject } = useProject();
@@ -37,7 +45,7 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose })
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [showQuickActions, setShowQuickActions] = useState(true);
+  const [showQuickActions, setShowQuickActions] = useState(!inline);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // メッセージが更新されたら自動スクロール
@@ -227,10 +235,11 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose })
     return null;
   };
 
-  const handleSend = async () => {
-    if (!input.trim() || isLoading || !isConfigured) return;
+  const handleSend = async (override?: string) => {
+    const text = (override ?? input).trim();
+    if (!text || isLoading || !isConfigured) return;
 
-    const userInput = input.trim();
+    const userInput = text;
     const userMessage: Message = {
       id: Date.now().toString(),
       role: 'user',
@@ -239,7 +248,7 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose })
     };
 
     setMessages(prev => [...prev, userMessage]);
-    setInput('');
+    if (override === undefined) setInput('');
     setIsLoading(true);
 
     // AbortControllerのセットアップ
@@ -290,7 +299,7 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose })
       }
       const conversationHistory = keptHistory.join('\n\n');
 
-      const projectContext = getProjectContext();
+      const projectContext = (situation ? `【いまの作業】\n${situation}\n\n` : '') + getProjectContext();
 
       // 拡張システムプロンプト
       const systemPrompt = buildChatAssistantSystemPrompt(projectContext, conversationHistory);
@@ -356,6 +365,16 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose })
     }
   };
 
+  // 外から渡された質問を1回だけ送る
+  const sendRef = useRef(handleSend);
+  sendRef.current = handleSend;
+  const lastAskId = useRef<number | null>(null);
+  useEffect(() => {
+    if (!ask || !isOpen || lastAskId.current === ask.id) return;
+    lastAskId.current = ask.id;
+    void sendRef.current(ask.text);
+  }, [ask, isOpen]);
+
   const handleStop = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -405,23 +424,23 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose })
 
   if (!isOpen) return null;
 
-  return (
-
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={
-        <div className="flex items-center space-x-2">
-          <Bot className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-          <span className="text-lg font-bold text-gray-900 dark:text-white font-['Noto_Sans_JP']">
-            AIアシスタント
-          </span>
-        </div>
-      }
-      size="md"
-      ref={modalRef}
-    >
-      <div className="flex flex-col h-[70vh]">
+  const body = (
+      <div className={`flex flex-col ${inline ? 'h-full' : 'h-[70vh]'}`}>
+        {inline && quickAsks && quickAsks.length > 0 && isConfigured && (
+          <div className="flex flex-wrap gap-1.5 px-3 pt-3" role="group" aria-label="この駅の定番の頼みごと">
+            {quickAsks.map(q => (
+              <button
+                key={q.label}
+                type="button"
+                onClick={() => handleSend(q.text)}
+                disabled={isLoading}
+                className="px-2.5 py-1 rounded-full border border-ai-400 text-ai-700 dark:text-ai-200 text-xs hover:bg-ai-50 dark:hover:bg-gray-700 disabled:opacity-50 font-['Noto_Sans_JP']"
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
+        )}
         {/* ヘッダーアクション */}
         {messages.length > 0 && (
           <div className="flex items-center justify-end space-x-2 mb-2 px-2">
@@ -692,7 +711,7 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose })
               </button>
             ) : (
               <button
-                onClick={handleSend}
+                onClick={() => handleSend()}
                 disabled={!input.trim() || !isConfigured}
                 className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
                 aria-label="送信"
@@ -708,6 +727,27 @@ export const ChatAssistant: React.FC<ChatAssistantProps> = ({ isOpen, onClose })
           )}
         </div>
       </div>
+  );
+
+  if (inline) return body;
+
+  return (
+
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={
+        <div className="flex items-center space-x-2">
+          <Bot className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+          <span className="text-lg font-bold text-gray-900 dark:text-white font-['Noto_Sans_JP']">
+            AIアシスタント
+          </span>
+        </div>
+      }
+      size="md"
+      ref={modalRef}
+    >
+      {body}
     </Modal>
   );
 };

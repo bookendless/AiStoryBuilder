@@ -40,6 +40,16 @@ import { HistoryViewerModal } from '../steps/draft/HistoryViewerModal';
 import { WritingStyleSettings } from '../steps/draft/WritingStyleSettings';
 import { ContextSettingsModal } from '../steps/draft/ContextSettingsModal';
 import { NarrativeStatusSection } from './narrative/NarrativeStatusSection';
+import { useDraftResult, setDraftReviewAutoOpen } from '../steps/draft/hooks/useDraftResult';
+import { usePendingResult } from '../../contexts/usePendingResult';
+import { useProject as useProjectForBulk } from '../../contexts/useProject';
+import {
+    DRAFT_COMMAND_EVENT,
+    DraftCommand,
+    buildRewritePrompt,
+    getBulkProgress,
+    setBulkProgress,
+} from '../station/draftCommands';
 
 const DEFAULT_CONTEXT_SETTINGS: ContextSettings = { glossary: true, relationships: true, worldSettings: true, timeline: false };
 
@@ -843,6 +853,152 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
             return next;
         });
     }, []);
+
+    // ---- 新UIの執筆の駅からの頼みごと（見出し行の下書き・選んだ文の書き直し・一括下書き） ----
+    const { getCurrentProject } = useProjectForBulk();
+    const { pendingResults } = usePendingResult();
+    const stageRewrite = useDraftResult(currentProject, selectedChapterId, draft);
+    const latestRef = useRef({
+        handleAIGenerate, handleContinueGeneration, handleChapterChange, stageRewrite,
+        selectedChapterId, currentChapter, draft, currentProject, settings, isConfigured, pendingCount: pendingResults.length,
+    });
+    latestRef.current = {
+        handleAIGenerate, handleContinueGeneration, handleChapterChange, stageRewrite,
+        selectedChapterId, currentChapter, draft, currentProject, settings, isConfigured, pendingCount: pendingResults.length,
+    };
+    // 章を切り替えてから、その章の内容で描き直されるのを待つ
+    const chapterWaitersRef = useRef<{ id: string; resolve: () => void }[]>([]);
+    useEffect(() => {
+        if (!currentChapter) return;
+        chapterWaitersRef.current = chapterWaitersRef.current.filter(w => {
+            if (w.id !== currentChapter.id) return true;
+            w.resolve();
+            return false;
+        });
+    }, [currentChapter]);
+    const waitForChapter = useCallback(async (chapterId: string) => {
+        if (latestRef.current.currentChapter?.id === chapterId) return;
+        const ready = new Promise<void>((resolve, reject) => {
+            chapterWaitersRef.current.push({ id: chapterId, resolve });
+            window.setTimeout(() => reject(new Error('章を切り替えられませんでした')), 8000);
+        });
+        await latestRef.current.handleChapterChange(chapterId);
+        await ready;
+    }, []);
+    const bulkStopRef = useRef(false);
+
+    useEffect(() => {
+        const withoutAutoOpen = async (run: () => Promise<void>) => {
+            setDraftReviewAutoOpen(false);
+            try { await run(); } finally { setDraftReviewAutoOpen(true); }
+        };
+
+        const runBulk = async (ids: string[]) => {
+            if (getBulkProgress().running || ids.length === 0) return;
+            if (!latestRef.current.isConfigured) {
+                showError('AI設定が必要です。ヘッダーのAI設定ボタンから設定してください。');
+                return;
+            }
+            bulkStopRef.current = false;
+            setBulkProgress({ ids, done: [], current: null, running: true, stopping: false });
+            try {
+                for (const id of ids) {
+                    if (bulkStopRef.current) break;
+                    setBulkProgress(prev => ({ ...prev, current: id }));
+                    await waitForChapter(id);
+                    const before = getCurrentProject()?.chapters.find(c => c.id === id)?.draft ?? '';
+                    const pendingBefore = latestRef.current.pendingCount;
+                    await withoutAutoOpen(() => latestRef.current.handleAIGenerate());
+                    // 生成側は失敗をトーストで知らせて戻るので、本文か受け取り箱が増えたかで成否を見る
+                    // 受け取り箱の数は描き直しのあとで増えるので、少しだけ待って確かめる
+                    const produced = () => (getCurrentProject()?.chapters.find(c => c.id === id)?.draft ?? '') !== before || latestRef.current.pendingCount > pendingBefore;
+                    for (let t = 0; t < 20 && !produced(); t++) await new Promise(r => window.setTimeout(r, 50));
+                    if (!produced()) {
+                        const title = getCurrentProject()?.chapters.find(c => c.id === id)?.title ?? '';
+                        setBulkProgress(prev => ({ ...prev, current: null, error: `「${title}」の下書きを作れなかったため止めました` }));
+                        break;
+                    }
+                    setBulkProgress(prev => ({ ...prev, done: [...prev.done, id], current: null }));
+                }
+            } catch (error) {
+                setBulkProgress(prev => ({ ...prev, current: null, error: error instanceof Error ? error.message : '一括下書きを続けられませんでした' }));
+            } finally {
+                setBulkProgress(prev => ({ ...prev, running: false, stopping: false, current: null }));
+            }
+        };
+
+        const runRewrite = async (cmd: Extract<DraftCommand, { action: 'rewrite' }>) => {
+            const L0 = latestRef.current;
+            if (!L0.isConfigured) { showError('AI設定が必要です。ヘッダーのAI設定ボタンから設定してください。'); return; }
+            if (L0.selectedChapterId !== cmd.chapterId) await waitForChapter(cmd.chapterId);
+            const L = latestRef.current;
+            const base = L.draft;
+            if (!L.currentProject || !L.currentChapter || base.slice(cmd.start, cmd.end) !== cmd.text) {
+                showWarning('選んだ文が本文の中に見つかりません。本文が変わった可能性があるので、もう一度選んでください。');
+                return;
+            }
+            const prompt = buildRewritePrompt({
+                projectTitle: L.currentProject.title,
+                chapterTitle: L.currentChapter.title,
+                before: base.slice(Math.max(0, cmd.start - 800), cmd.start),
+                target: cmd.text,
+                after: base.slice(cmd.end, cmd.end + 400),
+                direction: cmd.direction,
+                style: L.currentProject.writingStyle?.style,
+            });
+            try {
+                const response = await aiService.generateContent({
+                    prompt,
+                    type: 'draft',
+                    settings: L.settings,
+                    projectId: L.currentProject.id,
+                    chapterId: cmd.chapterId,
+                    purpose: 'prose',
+                });
+                const rewritten = response.content?.trim();
+                if (response.error || !rewritten) throw new Error(response.error || 'AIから書き直し案を受け取れませんでした');
+                const newText = base.slice(0, cmd.start) + rewritten + base.slice(cmd.end);
+                await withoutAutoOpen(async () => {
+                    await L.stageRewrite(newText, '書き直し案を本文に入れました', {
+                        review: true,
+                        notice: `選んだ${cmd.text.length}字を書き直した案です。ほかの部分は変わりません。`,
+                    });
+                });
+            } catch (error) {
+                showError(error instanceof Error ? error.message : '書き直しに失敗しました', 7000, { title: '書き直しエラー' });
+            }
+        };
+
+        const handler = (e: Event) => {
+            const cmd = (e as CustomEvent<DraftCommand>).detail;
+            switch (cmd.action) {
+                case 'generate':
+                case 'continue':
+                    void (async () => {
+                        try {
+                            await waitForChapter(cmd.chapterId);
+                            const L = latestRef.current;
+                            await withoutAutoOpen(() => (cmd.action === 'generate' ? L.handleAIGenerate() : L.handleContinueGeneration()));
+                        } catch (error) {
+                            showError(error instanceof Error ? error.message : 'AI生成を始められませんでした');
+                        }
+                    })();
+                    break;
+                case 'rewrite':
+                    void runRewrite(cmd);
+                    break;
+                case 'bulk':
+                    void runBulk(cmd.chapterIds);
+                    break;
+                case 'bulkStop':
+                    bulkStopRef.current = true;
+                    setBulkProgress(prev => (prev.running ? { ...prev, stopping: true } : prev));
+                    break;
+            }
+        };
+        window.addEventListener(DRAFT_COMMAND_EVENT, handler);
+        return () => window.removeEventListener(DRAFT_COMMAND_EVENT, handler);
+    }, [waitForChapter, getCurrentProject, showError, showWarning]);
 
     if (!currentProject) return null;
 
