@@ -56,9 +56,17 @@ const DEFAULT_CONTEXT_SETTINGS: ContextSettings = { glossary: true, relationship
 interface DraftAssistantPanelProps {
     /** 物語状態モーダルを指定の章で開く（モーダル本体は解析継続のため ToolsSidebar に常駐） */
     onOpenNarrativeState?: (chapterId: string) => void;
+    /** 'tabs' は新UIの執筆の駅用。機能ごとのタブに分け、開いたタブだけを見せる */
+    layout?: 'stack' | 'tabs';
 }
 
-export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpenNarrativeState }) => {
+type PanelTab = 'style' | 'generate' | 'finish' | 'narrative' | 'history' | 'logs';
+const SECTION_TAB: Record<string, PanelTab> = {
+    style: 'style', generate: 'generate', improve: 'finish', individual: 'finish',
+    narrative: 'narrative', history: 'history', logs: 'logs',
+};
+
+export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpenNarrativeState, layout = 'stack' }) => {
     const { currentProject, updateProject } = useProject();
     const { settings, isConfigured, updateSettings } = useAI();
     const { showSuccess, showWarning, showError } = useToast();
@@ -83,6 +91,11 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
 
     // 折りたたみ状態
     const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['generate', 'narrative', 'improve']));
+    const tabbed = layout === 'tabs';
+    const [activeTab, setActiveTab] = useState<PanelTab | null>(null);
+    // タブ表示では開いたタブの節だけを出し、節の中身は常に開いておく
+    const isShown = (id: string) => !tabbed || activeTab === SECTION_TAB[id];
+    const isOpen = (id: string) => tabbed || expandedSections.has(id);
 
     // カスタムプロンプト状態
     const [customPrompt, setCustomPrompt] = useState('');
@@ -1028,8 +1041,56 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
         return 'AI生成中';
     };
 
+    const panelTabs: { id: PanelTab; label: string; hint: string }[] = [
+        { id: 'style', label: '文体', hint: '人称・硬さ・トーン・文体見本（作品全体に効く）' },
+        { id: 'generate', label: '下書きの指示', hint: 'カスタムプロンプトと、AIに渡す資料' },
+        { id: 'finish', label: '章をまとめて直す', hint: '章全体の改善・弱点の修正・描写強化など' },
+        ...(onOpenNarrativeState ? [{ id: 'narrative' as const, label: '物語状態', hint: '前の章までの確定した状態' }] : []),
+        { id: 'history', label: '履歴', hint: 'この章の版を保存・比べる・戻す' },
+        ...(aiLogs.length > 0 ? [{ id: 'logs' as const, label: `AIログ ${aiLogs.length}`, hint: 'AIに送った指示と返事の記録' }] : []),
+    ];
+
     return (
-        <div className="space-y-4">
+        <div className={tabbed ? 'space-y-3' : 'space-y-4'}>
+            {/* 新UI：機能ごとのタブ。押したタブだけを開き、もう一度押すと閉じる */}
+            {tabbed && (
+                <div className="flex flex-wrap items-center gap-1.5 font-['Noto_Sans_JP']">
+                    <span className="mr-1 text-sm font-bold text-gray-900 dark:text-white">この章のAI</span>
+                    {panelTabs.map((tab) => {
+                        const active = activeTab === tab.id;
+                        return (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                title={tab.hint}
+                                aria-pressed={active}
+                                onClick={() => setActiveTab(active ? null : tab.id)}
+                                className={`px-2.5 py-1 rounded-full border text-xs transition-colors ${active
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : 'border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}`}
+                            >
+                                {tab.label}
+                            </button>
+                        );
+                    })}
+                    {activeTab && (
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab(null)}
+                            className="ml-auto inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                        >
+                            <ChevronUp className="h-3.5 w-3.5" />
+                            閉じる
+                        </button>
+                    )}
+                </div>
+            )}
+            {tabbed && activeTab && (
+                <p className="-mt-1 text-[11px] text-gray-500 dark:text-gray-400 font-['Noto_Sans_JP']">
+                    {panelTabs.find((t) => t.id === activeTab)?.hint}
+                </p>
+            )}
+
             {/* AI生成中のローディングインジケーター */}
             {isGenerating && (
                 <AILoadingIndicator
@@ -1055,8 +1116,8 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                 onOpenSettings={() => window.dispatchEvent(new CustomEvent('openAISettings'))}
             />
 
-            {/* 章選択UI */}
-            {currentProject.chapters.length > 0 && (
+            {/* 章選択UI（タブ表示では左の章レールが受け持つ） */}
+            {!tabbed && currentProject.chapters.length > 0 && (
                 <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-200 dark:border-blue-800 p-4">
                     {/* 選択中の章情報表示 */}
                     {selectedChapterId && currentChapter && (
@@ -1091,10 +1152,10 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                 <>
 
                     {/* 文体設定セクション */}
-                    <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4">
+                    <div className={!isShown('style') ? 'hidden' : tabbed ? '' : 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4'}>
                         <button
                             onClick={() => toggleSection('style')}
-                            className="w-full flex items-center justify-between mb-3"
+                            className={tabbed ? 'hidden' : 'w-full flex items-center justify-between mb-3'}
                         >
                             <h3 className="text-sm font-semibold text-gray-900 dark:text-white font-['Noto_Sans_JP'] flex items-center">
                                 <Edit3 className="h-4 w-4 mr-2 text-indigo-500" />
@@ -1107,16 +1168,16 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                             )}
                         </button>
 
-                        {expandedSections.has('style') && (
-                            <WritingStyleSettings />
+                        {isOpen('style') && (
+                            <WritingStyleSettings compact={tabbed} />
                         )}
                     </div>
 
                     {/* 章全体の生成セクション */}
-                    <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4">
+                    <div className={!isShown('generate') ? 'hidden' : tabbed ? '' : 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4'}>
                         <button
                             onClick={() => toggleSection('generate')}
-                            className="w-full flex items-center justify-between mb-3"
+                            className={tabbed ? 'hidden' : 'w-full flex items-center justify-between mb-3'}
                         >
                             <h3 className="text-sm font-semibold text-gray-900 dark:text-white font-['Noto_Sans_JP'] flex items-center">
                                 <Sparkles className="h-4 w-4 mr-2 text-emerald-500" />
@@ -1129,10 +1190,12 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                             )}
                         </button>
 
-                        {expandedSections.has('generate') && (
+                        {isOpen('generate') && (
                             <div className="space-y-3">
                                 <p className="text-xs text-gray-600 dark:text-gray-400 font-['Noto_Sans_JP']">
-                                    選択中の章をベースに長文ドラフトを生成します。
+                                    {tabbed
+                                        ? 'ここで決めた指示と資料は、章の見出しの「AIで下書き…」で使われます。'
+                                        : '選択中の章をベースに長文ドラフトを生成します。'}
                                 </p>
                                 <div className="flex items-center gap-2">
                                     <button
@@ -1151,12 +1214,15 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                                     >
                                         <SlidersHorizontal className="h-4 w-4" />
                                     </button>
+                                    {tabbed && (
+                                        <span className="text-xs text-gray-500 dark:text-gray-400 font-['Noto_Sans_JP']">← AIに渡す資料（用語・相関図・世界観・年表）</span>
+                                    )}
                                 </div>
                                 <button
                                     type="button"
                                     onClick={handleAIGenerate}
                                     disabled={isGenerating || !selectedChapterId}
-                                    className={`w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-semibold font-['Noto_Sans_JP'] transition-all ${isFullDraftGenerating
+                                    className={`${tabbed ? 'hidden ' : ''}w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-semibold font-['Noto_Sans_JP'] transition-all ${isFullDraftGenerating
                                         ? 'bg-emerald-200/70 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-200'
                                         : 'bg-gradient-to-r from-emerald-500 to-green-600 text-white hover:from-emerald-600 hover:to-green-700'
                                         } disabled:opacity-50 disabled:cursor-not-allowed`}
@@ -1171,20 +1237,20 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                     </div>
 
                     {/* 物語状態セクション（前章までの確定状態をこの章の生成に引き継ぐ） */}
-                    {onOpenNarrativeState && (
+                    {onOpenNarrativeState && isShown('narrative') && (
                         <NarrativeStatusSection
                             chapterId={selectedChapterId}
-                            expanded={expandedSections.has('narrative')}
-                            onToggle={() => toggleSection('narrative')}
+                            expanded={isOpen('narrative')}
+                            onToggle={() => (tabbed ? setActiveTab(null) : toggleSection('narrative'))}
                             onOpen={onOpenNarrativeState}
                         />
                     )}
 
                     {/* 章全体の改善セクション */}
-                    <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4">
+                    <div className={!isShown('improve') ? 'hidden' : tabbed ? '' : 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4'}>
                         <button
                             onClick={() => toggleSection('improve')}
-                            className="w-full flex items-center justify-between mb-3"
+                            className={tabbed ? 'w-full flex items-center mb-2 pointer-events-none [&>svg]:hidden' : 'w-full flex items-center justify-between mb-3'}
                         >
                             <h3 className="text-sm font-semibold text-gray-900 dark:text-white font-['Noto_Sans_JP'] flex items-center">
                                 <Sparkles className="h-4 w-4 mr-2 text-indigo-500" />
@@ -1197,8 +1263,8 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                             )}
                         </button>
 
-                        {expandedSections.has('improve') && (
-                            <div className="space-y-2">
+                        {isOpen('improve') && (
+                            <div className={tabbed ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : 'space-y-2'}>
                                 <button
                                     type="button"
                                     onClick={handleChapterImprovement}
@@ -1238,7 +1304,7 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                                 </button>
 
                                 {chapterLogs.length > 0 && (
-                                    <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
+                                    <div className="col-span-full mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
                                         <div className="flex items-center justify-between mb-2">
                                             <h5 className="text-xs font-semibold text-gray-900 dark:text-white font-['Noto_Sans_JP']">
                                                 改善ログ ({chapterLogs.length}件)
@@ -1261,10 +1327,10 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                     </div>
 
                     {/* 個別機能セクション */}
-                    <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4">
+                    <div className={!isShown('individual') ? 'hidden' : tabbed ? '' : 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4'}>
                         <button
                             onClick={() => toggleSection('individual')}
-                            className="w-full flex items-center justify-between mb-3"
+                            className={tabbed ? 'w-full flex items-center mb-2 pointer-events-none [&>svg]:hidden' : 'w-full flex items-center justify-between mb-3'}
                         >
                             <h3 className="text-sm font-semibold text-gray-900 dark:text-white font-['Noto_Sans_JP'] flex items-center">
                                 <FileText className="h-4 w-4 mr-2 text-blue-500" />
@@ -1277,8 +1343,8 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                             )}
                         </button>
 
-                        {expandedSections.has('individual') && (
-                            <div className="grid grid-cols-1 gap-2">
+                        {isOpen('individual') && (
+                            <div className={tabbed ? 'grid grid-cols-2 lg:grid-cols-5 gap-2' : 'grid grid-cols-1 gap-2'}>
                                 <ActionButton
                                     title="続きを生成"
                                     description={isContinueGenerating ? 'AIが文章の続きを生成しています…' : '文章の続きを提案'}
@@ -1319,10 +1385,10 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                     </div>
 
                     {/* 履歴管理セクション */}
-                    <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4">
+                    <div className={!isShown('history') ? 'hidden' : tabbed ? '' : 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4'}>
                         <button
                             onClick={() => toggleSection('history')}
-                            className="w-full flex items-center justify-between mb-3"
+                            className={tabbed ? 'hidden' : 'w-full flex items-center justify-between mb-3'}
                         >
                             <h3 className="text-sm font-semibold text-gray-900 dark:text-white font-['Noto_Sans_JP'] flex items-center">
                                 <Save className="h-4 w-4 mr-2 text-emerald-500" />
@@ -1335,7 +1401,7 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                             )}
                         </button>
 
-                        {expandedSections.has('history') && (
+                        {isOpen('history') && (
                             <div className="space-y-4">
                                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                                     <div>
@@ -1454,7 +1520,7 @@ export const DraftAssistantPanel: React.FC<DraftAssistantPanelProps> = ({ onOpen
                     </div>
 
                     {/* AIログセクション */}
-                    {aiLogs.length > 0 && (
+                    {aiLogs.length > 0 && isShown('logs') && (
                         <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60 overflow-hidden">
                             <div className="p-4 border-b border-gray-200 dark:border-gray-700">
                                 <h3 className="text-sm font-semibold text-gray-900 dark:text-white font-['Noto_Sans_JP'] flex items-center">
@@ -1530,7 +1596,7 @@ ${'='.repeat(80)}`;
                         </div>
                     )}
                 </>
-            ) : (
+            ) : tabbed ? null : (
                 <div className="space-y-4">
                     {currentProject.chapters.length === 0 ? (
                         <div className="text-sm text-gray-600 dark:text-gray-400 font-['Noto_Sans_JP'] text-center py-4">

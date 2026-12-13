@@ -13,7 +13,12 @@ import {
 } from '../../../constants/writingStyle';
 import { StyleSampleModal } from './StyleSampleModal';
 
-export const WritingStyleSettings: React.FC = () => {
+interface WritingStyleSettingsProps {
+    /** 横幅のある場所に置くとき、選択欄を横に並べて縦の長さを抑える */
+    compact?: boolean;
+}
+
+export const WritingStyleSettings: React.FC<WritingStyleSettingsProps> = ({ compact = false }) => {
     const { currentProject, updateProject } = useProject();
     const [isSampleModalOpen, setIsSampleModalOpen] = useState(false);
 
@@ -145,8 +150,8 @@ export const WritingStyleSettings: React.FC = () => {
     if (!currentProject) return null;
 
     return (
-        <div className="space-y-4 p-1">
-            <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-3 text-xs mb-4">
+        <div className={compact ? 'grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-2 p-1' : 'space-y-4 p-1'}>
+            <div className={`col-span-full bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg text-xs ${compact ? 'px-3 py-1.5' : 'p-3 mb-4'}`}>
                 <p className="text-blue-800 dark:text-blue-200 font-['Noto_Sans_JP']">
                     ここでの設定変更はプロジェクト全体に反映されます。
                 </p>
@@ -384,7 +389,7 @@ export const WritingStyleSettings: React.FC = () => {
             </div>
 
             {/* 文体見本（編集は専用モーダルに集約。パネルは幅が狭く長文編集に向かないため） */}
-            <div className="space-y-1 pt-2 border-t border-gray-200 dark:border-gray-700">
+            <div className="col-span-full space-y-1 pt-2 border-t border-gray-200 dark:border-gray-700">
                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 font-['Noto_Sans_JP']">
                     文体見本
                 </label>

@@ -636,7 +636,6 @@ export const DraftStep: React.FC<DraftStepProps> = ({ onNavigateToStep }) => {
   const stationSel = useStationSelection();
   const [selfStart, setSelfStart] = useState<Record<string, boolean>>({});
   const [isBulkOpen, setIsBulkOpen] = useState(false);
-  const [isChapterAiOpen, setIsChapterAiOpen] = useState(false);
   const [toolbarPos, setToolbarPos] = useState<{ left: number; top: number } | null>(null);
   const editorWrapRef = useRef<HTMLDivElement | null>(null);
   // 空の章の入口から本文の欄に切り替わったときに、選択の見張りを付け直す
@@ -1123,20 +1122,9 @@ export const DraftStep: React.FC<DraftStepProps> = ({ onNavigateToStep }) => {
               />
             )}
 
-            {/* 草案のAI機能の本体。見出し行や選んだ文のボタンはここに頼む。畳んでも生成を続けるよう、隠すだけにする */}
-            <section className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 font-['Noto_Sans_JP']">
-              <button
-                type="button"
-                onClick={() => setIsChapterAiOpen(v => !v)}
-                aria-expanded={isChapterAiOpen}
-                className="w-full flex items-center gap-2 px-4 py-3 text-sm font-bold text-gray-900 dark:text-white"
-              >
-                {isChapterAiOpen ? <ChevronUp className="h-4 w-4 text-gray-400" /> : <ChevronDown className="h-4 w-4 text-gray-400" />}
-                この章のAI（改善・文体・指示・履歴）
-              </button>
-              <div className={isChapterAiOpen ? 'border-t border-gray-200 dark:border-gray-700 p-3' : 'hidden'}>
-                <DraftAssistantPanel onOpenNarrativeState={requestOpenNarrative} />
-              </div>
+            {/* 草案のAI機能の本体。見出し行や選んだ文のボタンはここに頼む。機能ごとのタブに分け、閉じても生成は続く */}
+            <section className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-3">
+              <DraftAssistantPanel layout="tabs" onOpenNarrativeState={requestOpenNarrative} />
             </section>
           </div>
         </div>
