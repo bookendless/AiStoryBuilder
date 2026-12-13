@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Sparkles, ChevronDown, ChevronRight, Lock } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Sparkles, ChevronDown, ChevronRight, Lock, StickyNote, X } from 'lucide-react';
 import type { Step } from '../../types/common';
 import type { FeatureKey } from '../../constants/features';
 import { useProject } from '../../contexts/useProject';
@@ -13,6 +13,7 @@ import {
   ToolKind,
   canDock,
 } from './stationModel';
+import { Nudge, NudgeAction, loadDismissed, saveDismissed, visibleNudges } from './nudges';
 
 const KIND_STYLE: Record<ToolKind, { dot: string; label: string }> = {
   shelf: { dot: 'bg-sky-500', label: '資料' },
@@ -29,6 +30,8 @@ interface StationToolsPanelProps {
   assistContent: React.ReactNode;
   featureFlags: Partial<Record<FeatureKey, boolean>>;
   onOpenTool: (tool: ToolId, characterId?: string) => void;
+  /** 付箋の操作（道具を開く・物語状態を確定する・駅を移る） */
+  onNudgeAction: (action: NudgeAction) => void;
 }
 
 /**
@@ -40,11 +43,27 @@ export const StationToolsPanel: React.FC<StationToolsPanelProps> = ({
   assistContent,
   featureFlags,
   onOpenTool,
+  onNudgeAction,
 }) => {
   const { currentProject } = useProject();
   const station = stationOfStep(currentStep);
   const [assistOpen, setAssistOpen] = useState(true);
   const [picking, setPicking] = useState<ToolId | null>(null);
+  const projectId = currentProject?.id ?? null;
+  const [dismissed, setDismissed] = useState<Set<string>>(() => (projectId ? loadDismissed(projectId) : new Set()));
+  useEffect(() => {
+    setDismissed(projectId ? loadDismissed(projectId) : new Set());
+  }, [projectId]);
+  const nudges = useMemo<Nudge[]>(
+    () => (station && currentProject ? visibleNudges(station.key, currentProject, dismissed) : []),
+    [station, currentProject, dismissed],
+  );
+  const dismiss = (id: string) => {
+    if (!projectId) return;
+    const next = new Set(dismissed).add(id);
+    setDismissed(next);
+    saveDismissed(projectId, next);
+  };
 
   if (!station) {
     return (
@@ -93,6 +112,35 @@ export const StationToolsPanel: React.FC<StationToolsPanelProps> = ({
           ))}
         </div>
       </div>
+
+      {nudges.length > 0 && (
+        <section className="mb-4 space-y-2" aria-label="編集者の付箋">
+          {nudges.map(n => (
+            <div key={n.id} className="relative rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 p-3 pr-9">
+              <p className="flex gap-1.5 text-sm text-gray-900 dark:text-gray-100">
+                <StickyNote className="flex-none h-4 w-4 mt-0.5 text-red-500" aria-hidden="true" />
+                <span>{n.text}</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => onNudgeAction(n.action)}
+                className="mt-2 ml-5 px-3 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+              >
+                {n.actionLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => dismiss(n.id)}
+                className="absolute top-1.5 right-1.5 p-1.5 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-red-100 dark:hover:bg-red-900/40"
+                aria-label="この付箋を閉じる"
+                title="閉じる（状況が変わるとまた出ます）"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
 
       {groups.map(({ phase, items }) => {
         const toolButtons = items.map(({ tool, hint }) => {

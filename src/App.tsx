@@ -637,6 +637,7 @@ const AppContent: React.FC = () => {
                   onCollapseChange={setIsToolsSidebarCollapsed}
                   currentStep={currentStep}
                   listenToolEvents
+                  onStepChange={setCurrentStep}
                 />
               )}
 
@@ -652,6 +653,10 @@ const AppContent: React.FC = () => {
                     className="w-full shadow-none border-none relative h-auto min-h-full"
                     isCollapsed={false}
                     currentStep={currentStep}
+                    onStepChange={(step) => {
+                      setCurrentStep(step);
+                      setIsMobileToolsMenuOpen(false);
+                    }}
                   />
                 </div>
               </MobileMenu>

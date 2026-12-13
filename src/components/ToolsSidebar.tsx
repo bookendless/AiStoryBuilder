@@ -44,6 +44,8 @@ import { CharacterDiary } from './tools/CharacterDiary';
 import { useNewUi } from '../constants/newUi';
 import { StationToolsPanel } from './station/StationToolsPanel';
 import { OPEN_TOOL_EVENT, ToolId, isDockable, canDock, requestOpenShelf } from './station/stationModel';
+import { NudgeAction, visibleNudges, loadDismissed } from './station/nudges';
+import { stationOfStep } from './station/stationModel';
 
 // ツールボタンコンポーネント（メモ化）
 interface ToolButtonProps {
@@ -110,6 +112,8 @@ interface ToolsSidebarProps {
   isCollapsed?: boolean;
   onCollapseChange?: (isCollapsed: boolean) => void;
   currentStep?: Step;
+  /** 付箋の「分析の駅へ」などで駅を移る */
+  onStepChange?: (step: Step) => void;
   /**
    * 路線図の点検などから送られる「道具を開いて」を受け取るか。
    * モバイルではこのサイドバーが2つ同時にマウントされるため、1つだけ true にする。
@@ -117,7 +121,7 @@ interface ToolsSidebarProps {
   listenToolEvents?: boolean;
 }
 
-export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCollapsed: externalIsCollapsed, onCollapseChange, currentStep = 'home', listenToolEvents = false }) => {
+export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCollapsed: externalIsCollapsed, onCollapseChange, currentStep = 'home', listenToolEvents = false, onStepChange }) => {
   const [newUi, setNewUi] = useNewUi();
   const { currentProject } = useProject();
   const [internalIsCollapsed, setInternalIsCollapsed] = useState(false);
@@ -327,6 +331,12 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
     return () => window.removeEventListener(OPEN_TOOL_EVENT, handler);
   }, [listenToolEvents]);
 
+  // 畳んだときに付箋の数だけ知らせる
+  const collapsedStation = stationOfStep(currentStep);
+  const collapsedNudgeCount = newUi && isCollapsed && collapsedStation && currentProject
+    ? visibleNudges(collapsedStation.key, currentProject, loadDismissed(currentProject.id)).length
+    : 0;
+
   const renderAssistContent = () => {
     switch (currentStep) {
       case 'character':
@@ -423,6 +433,23 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
             {isCollapsed ? (
               // 折りたたみ時のアイコン表示
               <div className="flex flex-col items-center py-4 space-y-4">
+                {newUi ? (
+                  // 新UIでは支援とツールが1枚なので、開くボタンも1つ
+                  <button
+                    onClick={handleToggleCollapse}
+                    className="relative p-2 rounded-lg transition-colors bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-200 dark:hover:bg-indigo-900/50"
+                    title="支援と道具を開く"
+                    aria-label="支援と道具を開く"
+                  >
+                    <Sparkles className="h-6 w-6" />
+                    {collapsedNudgeCount > 0 && (
+                      <span className="absolute -top-1 -right-1 rounded-full bg-red-600 text-white text-[10px] leading-4 px-1" aria-label={`付箋${collapsedNudgeCount}件`}>
+                        {collapsedNudgeCount}
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                <>
                 <button
                   onClick={() => {
                     handleToggleCollapse();
@@ -449,6 +476,8 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
                 >
                   <Wrench className="h-6 w-6" />
                 </button>
+                </>
+                )}
                 <div className="w-8 h-px bg-gray-200 dark:bg-gray-700 my-2" />
                 <button
                   onClick={() => setShowChat(true)}
@@ -468,6 +497,11 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
                       assistContent={renderAssistContent()}
                       featureFlags={featureFlags}
                       onOpenTool={openTool}
+                      onNudgeAction={(action: NudgeAction) => {
+                        if (action.kind === 'tool') openTool(action.tool);
+                        else if (action.kind === 'narrative') setNarrativeChapterId(action.chapterId);
+                        else onStepChange?.(action.step);
+                      }}
                     />
                     <div className="px-4 pb-4">
                       <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 ml-1 font-['Noto_Sans_JP']" htmlFor="tools-sidebar-memo-new">
