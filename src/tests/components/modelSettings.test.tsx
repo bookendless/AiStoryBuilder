@@ -28,11 +28,12 @@ it('thinking-only max_tokens fails the connection test instead of declaring AI s
   vi.mocked(httpService.post).mockResolvedValue({ status: 200, data: { content: [{ type: 'thinking', thinking: '秘密' }], stop_reason: 'max_tokens' } } as never);
   await mount(); fireEvent.click(screen.getByRole('button', { name: '接続をテスト' }));
   // 実際の aiService 経路を通る（初回はプロバイダー周りの読み込みが乗る）ため、
-  // 既定の 1000ms では遅い CI ランナー（Windows）で間に合わないことがある
-  await screen.findByText(/本文を出力する前に最大出力トークン数/, undefined, { timeout: 5000 });
+  // 既定の 1000ms では遅い CI ランナーで間に合わないことがある。テスト全体の既定 5 秒も
+  // 超えることがあったため（CI で 5.6 秒）、テスト自体の上限も延ばす
+  await screen.findByText(/本文を出力する前に最大出力トークン数/, undefined, { timeout: 10000 });
   expect(screen.queryByText('接続と本文の生成を確認しました。')).toBeNull();
   expect((vi.mocked(httpService.post).mock.calls[0][1] as Record<string, unknown>).max_tokens).toBe(4096);
-});
+}, 20000);
 it.each([['openai', 'gpt-6-sol'], ['claude', 'claude-opus-5-5'], ['gemini', 'gemini-3.8-flash'], ['grok', 'grok-4.7']])('connection test uses the same %s generation path and unsaved key', async (provider, model) => {
   state.provider = provider; state.model = model;
   const generate = vi.spyOn(aiService, 'generateContent').mockResolvedValue({ content: 'こんにちは', finishReason: 'stop' });
