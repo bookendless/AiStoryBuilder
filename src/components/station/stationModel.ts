@@ -53,6 +53,7 @@ export function stationIndex(key: StationKey): number {
 export type ToolKind = 'shelf' | 'lens' | 'action';
 
 export type ToolId =
+  | 'characters'
   | 'imageBoard'
   | 'worldSettings'
   | 'glossary'
@@ -79,6 +80,7 @@ export interface ToolDef {
 const hasDraft = (p: Project) => p.chapters.some(c => !!c.draft?.trim());
 
 export const TOOLS: Record<ToolId, ToolDef> = {
+  characters: { label: '人物', kind: 'shelf' },
   imageBoard: { label: 'イメージボード', kind: 'shelf', feature: 'IMAGE_BOARD' },
   worldSettings: { label: '世界観', kind: 'shelf', feature: 'WORLD_SETTINGS' },
   glossary: { label: '用語集', kind: 'shelf', feature: 'GLOSSARY' },
@@ -167,6 +169,7 @@ export const STATION_TOOLS: Record<StationKey, Partial<Record<Phase, StationTool
   },
   draft: {
     during: [
+      { tool: 'characters', hint: '口調や性格を見返す' },
       { tool: 'foreshadowings', hint: '設置と回収を消し込む' },
       { tool: 'possessionChat', hint: '場面での動きを人物に聞く' },
       { tool: 'glossary', hint: '新しい用語を登録する' },
@@ -369,7 +372,7 @@ export function requestOpenTool(tool: ToolId): void {
 // 資料棚（作業画面の横に並べて開く資料）
 // ---------------------------------------------------------------------------
 
-export const DOCKABLE_TOOLS = ['worldSettings', 'glossary', 'relationships', 'timeline', 'foreshadowings'] as const;
+export const DOCKABLE_TOOLS = ['characters', 'worldSettings', 'glossary', 'relationships', 'timeline', 'foreshadowings'] as const;
 export type DockableTool = (typeof DOCKABLE_TOOLS)[number];
 
 export function isDockable(tool: ToolId): tool is DockableTool {

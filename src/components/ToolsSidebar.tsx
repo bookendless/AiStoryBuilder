@@ -314,6 +314,7 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
       case 'chat': setShowChat(true); break;
       case 'possessionChat': if (characterId) setPossessionCharacterId(characterId); break;
       case 'characterDiary': if (characterId) setDiaryCharacterId(characterId); break;
+      case 'characters': requestOpenShelf('characters'); break;
     }
   };
   const openToolRef = React.useRef(openTool);

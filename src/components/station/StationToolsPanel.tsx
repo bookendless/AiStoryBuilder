@@ -11,6 +11,7 @@ import {
   TOOLS,
   ToolId,
   ToolKind,
+  canDock,
 } from './stationModel';
 
 const KIND_STYLE: Record<ToolKind, { dot: string; label: string }> = {
@@ -53,7 +54,10 @@ export const StationToolsPanel: React.FC<StationToolsPanelProps> = ({
     );
   }
 
-  const groups = toolsForStation(station.key, featureFlags);
+  // 人物は資料棚でしか開けないので、資料棚のない狭い画面では出さない
+  const groups = toolsForStation(station.key, featureFlags)
+    .map(g => ({ ...g, items: g.items.filter(i => i.tool !== 'characters' || canDock()) }))
+    .filter(g => g.items.length > 0);
   const characters = currentProject?.characters ?? [];
 
   const handleClick = (tool: ToolId) => {

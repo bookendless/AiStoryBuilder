@@ -566,6 +566,7 @@ const AppContent: React.FC = () => {
               {/* 新UIの資料棚（広い画面のみ） */}
               {newUi && currentStep !== 'home' && (
                 <ShelfDock
+                  onStepChange={(step) => setCurrentStep(step)}
                   onOpenChange={(open) => {
                     // 資料を開いている間は右パネルを畳んで本文の幅を確保し、閉じたら元に戻す
                     if (open) {
