@@ -22,6 +22,9 @@ export const LazyExportStep = React.lazy(() => import('./steps/ExportStep').then
 export const CharacterStepWithSuspense = withSuspense(LazyCharacterStep, { stepName: 'キャラクター設定' });
 export const PlotStep1WithSuspense = withSuspense(LazyPlotStep1, { stepName: 'プロット（基本設定）' });
 export const PlotStep2WithSuspense = withSuspense(LazyPlotStep2, { stepName: 'プロット（構成）' });
+// 新UIの構成の駅（ビート盤）
+export const LazyPlotStation = React.lazy(() => import('./station/PlotBoard').then(m => ({ default: m.PlotStation })));
+export const PlotStationWithSuspense = withSuspense(LazyPlotStation, { stepName: '構成' });
 export const SynopsisStepWithSuspense = withSuspense(LazySynopsisStep, { stepName: 'あらすじ' });
 export const ChapterStepWithSuspense = withSuspense(LazyChapterStep, { stepName: '章構成' });
 export const DraftStepWithSuspense = withSuspense(LazyDraftStep, { stepName: '執筆' });
