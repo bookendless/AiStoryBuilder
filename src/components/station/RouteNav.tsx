@@ -44,7 +44,7 @@ export const RouteNav: React.FC<RouteNavProps> = ({ currentStep, onStepChange })
 
   return (
     <nav
-      className="sticky top-0 z-20 bg-white/95 dark:bg-sumi-800/95 backdrop-blur border-b border-usuzumi-200 dark:border-usuzumi-700"
+      className="relative z-10 bg-white/95 dark:bg-sumi-800/95 backdrop-blur border-b border-usuzumi-200 dark:border-usuzumi-700"
       aria-label="制作の路線図"
     >
       <div className="flex items-center gap-2 px-2 sm:px-4">
