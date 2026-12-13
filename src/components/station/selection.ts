@@ -1,0 +1,83 @@
+/**
+ * 新UIの「選択中」。作業台で選んだもの（人物・本文の一部）を1つだけ覚え、
+ * 右の相棒パネルがそれを見て、詳しい情報と使える道具を出す。
+ *
+ * どの画面からでも読み書きできるよう、React の外に置く小さな入れ物にしている。
+ * 作品を開き直したり駅を移ったりしたら clearStationSelection() で外す。
+ */
+import { useSyncExternalStore } from 'react';
+
+export type StationSelection =
+  | { kind: 'character'; id: string }
+  | { kind: 'text'; chapterId: string; text: string; start: number; end: number }
+  | null;
+
+let current: StationSelection = null;
+const listeners = new Set<() => void>();
+
+function emit() {
+  listeners.forEach(l => l());
+}
+
+export function getStationSelection(): StationSelection {
+  return current;
+}
+
+export function setStationSelection(next: StationSelection): void {
+  if (sameSelection(current, next)) return;
+  current = next;
+  emit();
+}
+
+export function clearStationSelection(): void {
+  setStationSelection(null);
+}
+
+export function sameSelection(a: StationSelection, b: StationSelection): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.kind === 'character' && b.kind === 'character') return a.id === b.id;
+  if (a.kind === 'text' && b.kind === 'text') {
+    return a.chapterId === b.chapterId && a.start === b.start && a.end === b.end && a.text === b.text;
+  }
+  return false;
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useStationSelection(): StationSelection {
+  return useSyncExternalStore(subscribe, getStationSelection, getStationSelection);
+}
+
+// ---------------------------------------------------------------------------
+// 相棒パネルの表示を外から切り替える（例：「人物に聞く」で AI相談 を開く）
+// ---------------------------------------------------------------------------
+
+export type CompanionMode = 'next' | 'sel' | 'ai' | 'memo';
+
+export const COMPANION_EVENT = 'station:companion';
+
+export interface CompanionRequest {
+  mode: CompanionMode;
+  /** AI相談 で、開いたらすぐ送る質問 */
+  ask?: string;
+}
+
+export function requestCompanion(req: CompanionRequest): void {
+  window.dispatchEvent(new CustomEvent<CompanionRequest>(COMPANION_EVENT, { detail: req }));
+}
+
+// ---------------------------------------------------------------------------
+// 選んだ本文への操作（相棒パネル → 執筆の駅）
+// ---------------------------------------------------------------------------
+
+export type TextAction = 'rewrite' | 'proofread' | 'ask';
+
+export const TEXT_ACTION_EVENT = 'station:text-action';
+
+export function requestTextAction(action: TextAction): void {
+  window.dispatchEvent(new CustomEvent<TextAction>(TEXT_ACTION_EVENT, { detail: action }));
+}

@@ -15,6 +15,16 @@ interface Options {
   onApplied?: () => void;
 }
 
+/**
+ * 確認待ちの結果を、できた瞬間に差分の窓で開くか。
+ * 新UIの執筆の駅から頼んだ生成（一括下書き・選んだ文の書き直し）は、作業を止めないよう
+ * 開かずに受け取り箱へ置く。呼ぶ側が try/finally で必ず元に戻すこと。
+ */
+let autoOpenReview = true;
+export function setDraftReviewAutoOpen(enabled: boolean): void {
+  autoOpenReview = enabled;
+}
+
 /** Results belong to their source chapter, not to the lifetime of its sidebar. */
 export function useDraftResult(project: Project | null, chapterId: string | null, oldText: string) {
   const { commitProjectUpdate, getCurrentProject } = useProject();
@@ -58,7 +68,7 @@ export function useDraftResult(project: Project | null, chapterId: string | null
     const visible = mounted.current && active.current.projectId === project.id && active.current.chapterId === chapterId && latest?.id === project.id;
     const unchanged = latest?.chapters.find(c => c.id === chapterId)?.draft ?? '';
     if (options.review || options.blockedReason || !visible || unchanged !== oldText) {
-      if (visible) openResult(id);
+      if (visible && (autoOpenReview || options.blockedReason)) openResult(id);
       return false;
     }
     // Keep legacy auto-apply for an empty chapter, while retaining a recoverable

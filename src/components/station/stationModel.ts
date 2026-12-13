@@ -389,3 +389,13 @@ export const OPEN_SHELF_EVENT = 'station:open-shelf';
 export function requestOpenShelf(tool: DockableTool): void {
   window.dispatchEvent(new CustomEvent<DockableTool>(OPEN_SHELF_EVENT, { detail: tool }));
 }
+
+// ---------------------------------------------------------------------------
+// 物語状態の確認画面を開く（執筆の駅の「章を書き終えたら」から）
+// ---------------------------------------------------------------------------
+
+export const OPEN_NARRATIVE_EVENT = 'station:open-narrative';
+
+export function requestOpenNarrative(chapterId: string): void {
+  window.dispatchEvent(new CustomEvent<string>(OPEN_NARRATIVE_EVENT, { detail: chapterId }));
+}

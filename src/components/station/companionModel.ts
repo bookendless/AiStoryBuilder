@@ -1,0 +1,81 @@
+import { useProject } from '../../contexts/useProject';
+import { usePendingResult } from '../../contexts/usePendingResult';
+import type { Project } from '../../types/project/project';
+import type { Station } from './stationModel';
+import type { CompanionMode, StationSelection } from './selection';
+
+export const COMPANION_LABELS: Record<CompanionMode, string> = {
+  next: '次の一手',
+  sel: '選択中',
+  ai: 'AI相談',
+  memo: 'メモ',
+};
+
+
+export function describeSelection(sel: StationSelection, project: Project | null): string {
+  if (!sel) return '';
+  if (sel.kind === 'character') {
+    const c = project?.characters.find(x => x.id === sel.id);
+    return `人物：${c?.name || '名前なし'}`;
+  }
+  const t = sel.text.replace(/\s+/g, ' ');
+  return `文：「${t.length > 24 ? `${t.slice(0, 24)}…` : t}」`;
+}
+
+
+export function useProjectPending() {
+  const { currentProject } = useProject();
+  const { pendingResults } = usePendingResult();
+  return pendingResults.filter(r => !r.projectId || r.projectId === currentProject?.id);
+}
+
+
+const QUICK: Partial<Record<Station['key'], { label: string; text: string }[]>> = {
+  plot1: [
+    { label: '物語の引きを強くする', text: '物語の引き（冒頭の魅力）を強くする案を3つください。' },
+    { label: '結末の候補を3つ', text: 'テーマと主人公の目標に合う結末の候補を3つ、違う方向でください。' },
+  ],
+  character: [
+    { label: '足りない役割は？', text: '今の登場人物に足りない物語上の役割（ライバル・導き手など）を教えてください。' },
+    { label: '主人公の弱点', text: '主人公の弱点を、物語の主要な障害と結びつけて考えてください。' },
+  ],
+  plot2: [
+    { label: '中盤のたるみ', text: '構成の中で、話がたるみそうな所を指摘してください。' },
+    { label: '転換点を強く', text: '物語の転換点の驚きを強くする案をください。' },
+  ],
+  synopsis: [
+    { label: '論理の穴', text: 'あらすじの中で、因果が弱い・説明が足りない所を指摘してください。' },
+    { label: '伏線の候補', text: 'あらすじから、伏線にできそうな要素を拾ってください。' },
+  ],
+  chapter: [
+    { label: '章の配分', text: '章立ての配分（どこが長すぎ・短すぎか）を見てください。' },
+    { label: '盛り上がりの位置', text: '章ごとの盛り上がりの位置が適切か見てください。' },
+  ],
+  draft: [
+    { label: 'この章の山場', text: 'いま開いている章の山場をどこに置くとよいか考えてください。' },
+    { label: '次の章へのつなぎ', text: 'いま開いている章の終わりから、次の章へ自然につなぐ案をください。' },
+    { label: '描写の足りない所', text: 'いま開いている章で、描写が足りない所を教えてください。' },
+  ],
+  review: [{ label: '直す順番', text: '作品を直すなら、優先して手を付けるべき所を3つ教えてください。' }],
+  export: [{ label: '紹介文を200字で', text: '投稿サイト用の作品紹介文を200字程度で書いてください。' }],
+};
+
+export function quickAsksFor(station: Station | null, sel: StationSelection, project: Project | null) {
+  const base = station ? QUICK[station.key] ?? [] : [];
+  if (sel?.kind === 'character') {
+    const name = project?.characters.find(c => c.id === sel.id)?.name;
+    if (name) return [{ label: `${name}について`, text: `${name}の描写で足りない所や、掘り下げられる所を教えてください。` }, ...base];
+  }
+  return base;
+}
+
+/** AIに渡す「いまの作業」 */
+export function describeSituation(station: Station | null, sel: StationSelection, project: Project | null, chapterTitle?: string): string {
+  const lines: string[] = [];
+  if (station) lines.push(`いまの駅：${station.label}（${station.description}）`);
+  if (chapterTitle) lines.push(`開いている章：${chapterTitle}`);
+  if (sel?.kind === 'character') lines.push(`選んでいる人物：${describeSelection(sel, project).replace(/^人物：/, '')}`);
+  if (sel?.kind === 'text') lines.push(`選んでいる本文：\n${sel.text.slice(0, 600)}`);
+  return lines.join('\n');
+}
+
