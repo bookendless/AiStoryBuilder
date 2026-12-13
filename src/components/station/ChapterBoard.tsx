@@ -13,7 +13,7 @@ import {
   boardIssues,
   boardStages,
   NO_STAGE,
-} from './chapterBoard';
+} from './chapterBoardModel';
 import { useBoardTemp, updateBoardTemp } from './chapterBoardStore';
 import { useChapterBoardAI } from './useChapterBoardAI';
 import { gateChecks, requestOpenTool, GateCheck } from './stationModel';

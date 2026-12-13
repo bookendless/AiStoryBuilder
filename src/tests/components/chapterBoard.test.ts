@@ -11,7 +11,7 @@ import {
   moveChapterToStage,
   stageOf,
   NO_STAGE,
-} from '../../components/station/chapterBoard';
+} from '../../components/station/chapterBoardModel';
 import { gateChecks } from '../../components/station/stationModel';
 import { chapterFromPlan } from '../../components/station/useChapterBoardAI';
 

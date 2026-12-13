@@ -12,7 +12,7 @@ import { ChapterLensBar } from '../station/ChapterLensBar';
 import { useChapterLenses } from '../station/useChapterLenses';
 import { chapterLensMarks } from '../station/chapterLens';
 import { ChapterBoard } from '../station/ChapterBoard';
-import { boardStages, guessStages, moveChapterToStage, stageOf } from '../station/chapterBoard';
+import { boardStages, guessStages, moveChapterToStage, stageOf } from '../station/chapterBoardModel';
 import { CHAPTER_COMMAND_EVENT, ChapterCommand } from '../station/chapterCommands';
 import { chapterFromPlan } from '../station/useChapterBoardAI';
 import { requestCompanion, setStationSelection } from '../station/selection';

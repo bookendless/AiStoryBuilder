@@ -22,7 +22,7 @@ import {
   stageByPosition,
   stageLineInstruction,
   NO_STAGE,
-} from './chapterBoard';
+} from './chapterBoardModel';
 import { updateBoardTemp } from './chapterBoardStore';
 
 const toPlan = (c: ParsedChapter, stage: string): BoardPlanChapter => ({

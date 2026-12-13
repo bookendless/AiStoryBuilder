@@ -9,7 +9,7 @@
 import type { Step } from '../../types/common';
 import type { Project } from '../../types/project/project';
 import type { FeatureKey } from '../../constants/features';
-import { boardIssues } from './chapterBoard';
+import { boardIssues } from './chapterBoardModel';
 
 // ---------------------------------------------------------------------------
 // 駅

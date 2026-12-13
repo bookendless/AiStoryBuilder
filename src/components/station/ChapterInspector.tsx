@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useProject } from '../../contexts/useProject';
 import type { Chapter } from '../../types/project/chapter';
-import { boardStages, stageOf, NO_STAGE } from './chapterBoard';
+import { boardStages, stageOf, NO_STAGE } from './chapterBoardModel';
 import { sendChapterCommand } from './chapterCommands';
 import { clearStationSelection } from './selection';
 import { isSummaryStale } from '../../services/summary/freshness';
