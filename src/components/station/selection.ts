@@ -9,6 +9,7 @@ import { useSyncExternalStore } from 'react';
 
 export type StationSelection =
   | { kind: 'character'; id: string }
+  | { kind: 'chapter'; id: string }
   | { kind: 'text'; chapterId: string; text: string; start: number; end: number }
   | null;
 
@@ -37,6 +38,7 @@ export function sameSelection(a: StationSelection, b: StationSelection): boolean
   if (a === b) return true;
   if (!a || !b || a.kind !== b.kind) return false;
   if (a.kind === 'character' && b.kind === 'character') return a.id === b.id;
+  if (a.kind === 'chapter' && b.kind === 'chapter') return a.id === b.id;
   if (a.kind === 'text' && b.kind === 'text') {
     return a.chapterId === b.chapterId && a.start === b.start && a.end === b.end && a.text === b.text;
   }

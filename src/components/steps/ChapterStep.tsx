@@ -11,6 +11,12 @@ import { useNewUi } from '../../constants/newUi';
 import { ChapterLensBar } from '../station/ChapterLensBar';
 import { useChapterLenses } from '../station/useChapterLenses';
 import { chapterLensMarks } from '../station/chapterLens';
+import { ChapterBoard } from '../station/ChapterBoard';
+import { boardStages, guessStages, moveChapterToStage, stageOf } from '../station/chapterBoard';
+import { CHAPTER_COMMAND_EVENT, ChapterCommand } from '../station/chapterCommands';
+import { chapterFromPlan } from '../station/useChapterBoardAI';
+import { requestCompanion, setStationSelection } from '../station/selection';
+import type { BoardPlanChapter } from '../../contexts/usePendingResult';
 import { ChapterEnhanceModal, EnhanceResultPayload } from './chapter/ChapterEnhanceModal';
 import { ChapterSplitPreview } from './chapter/ChapterSplitPreview';
 import { ChapterDraftSplitModal } from './chapter/ChapterDraftSplitModal';
@@ -829,6 +835,113 @@ export const ChapterStep: React.FC<ChapterStepProps> = ({ onNavigateToStep }) =>
 
 
 
+  // ---- 新UI：章立ての絵コンテ ----
+  // 章の並びを書き換え、数秒だけ「元に戻す」を出す
+  const applyChapters = (next: Chapter[], message: string) => {
+    if (!currentProject) return;
+    const before = currentProject.chapters;
+    const pid = currentProject.id;
+    void updateProject({ chapters: next });
+    showSuccess(message, 7000, {
+      action: { label: '元に戻す', onClick: () => void updateProject(() => ({ chapters: before }), false, pid) },
+    });
+  };
+  const boardMove = (id: string, stage: string, beforeId: string | null) => {
+    if (!currentProject) return;
+    const ch = currentProject.chapters.find(c => c.id === id);
+    if (!ch) return;
+    const stages = boardStages(currentProject);
+    const from = stageOf(ch, stages);
+    const next = moveChapterToStage(currentProject.chapters, stages, id, stage, beforeId);
+    if (next.every((c, i) => c.id === currentProject.chapters[i]?.id && (c.stage ?? '') === (currentProject.chapters[i]?.stage ?? ''))) return;
+    const label = (k: string) => stages.find(s => s.key === k)?.label ?? '段階未定';
+    applyChapters(next, from === stage ? `「${ch.title}」を並べ替えました` : `「${ch.title}」を「${label(from)}」から「${label(stage)}」へ移しました`);
+  };
+  const boardInsert = (chapters: Chapter[], items: Chapter[]) => {
+    const stages = currentProject ? boardStages(currentProject) : [];
+    return items.reduce((acc, ch) => moveChapterToStage([...acc, ch], stages, ch.id, stageOf(ch, stages), null), chapters);
+  };
+  const boardAdd = (stage: string) => {
+    if (!currentProject) return;
+    const ch: Chapter = { id: Date.now().toString(), title: '新しい章', summary: '', characters: [], setting: '', mood: '', keyEvents: [], stage: stage || undefined };
+    void updateProject({ chapters: boardInsert(currentProject.chapters, [ch]) });
+    saveChapterHistory(ch);
+    setStationSelection({ kind: 'chapter', id: ch.id });
+    requestCompanion({ mode: 'sel' });
+  };
+  const boardTake = (plan: BoardPlanChapter[]) => {
+    if (!currentProject || !plan.length) return;
+    const items = plan.map(g => chapterFromPlan(currentProject, g));
+    applyChapters(boardInsert(currentProject.chapters, items), plan.length === 1 ? `「${plan[0].title}」を盤に入れました` : `${plan.length}章を盤に入れました`);
+  };
+  const boardGuess = () => {
+    if (!currentProject) return;
+    applyChapters(guessStages(currentProject.chapters, boardStages(currentProject)), '並び順から段階を仮に割り振りました。違う所はカードを動かして直してください');
+  };
+  const chapterCommandRef = useRef<(cmd: ChapterCommand) => void>(() => {});
+  chapterCommandRef.current = (cmd: ChapterCommand) => {
+    if (!currentProject) return;
+    const index = currentProject.chapters.findIndex(c => c.id === cmd.id);
+    const ch = currentProject.chapters[index];
+    if (!ch) return;
+    switch (cmd.action) {
+      case 'update': {
+        saveChapterHistory(ch);
+        const patch = { ...cmd.patch };
+        // 概要を書き換えたときだけ、その時点の本文に対して確定したものとして印を付け直す
+        if (patch.summary !== undefined && patch.summary !== ch.summary && ch.draft?.trim()) {
+          patch.summarySourceHash = computeSummarySourceHash(ch.draft);
+        }
+        void updateProject(latest => ({ chapters: latest.chapters.map(c => (c.id === ch.id ? { ...c, ...patch } : c)) }), false, currentProject.id);
+        break;
+      }
+      case 'move':
+        boardMove(ch.id, cmd.stage, null);
+        break;
+      case 'shift': {
+        const j = index + cmd.dir;
+        if (j < 0 || j >= currentProject.chapters.length) return;
+        const next = [...currentProject.chapters];
+        [next[index], next[j]] = [next[j], next[index]];
+        applyChapters(next, cmd.dir < 0 ? `「${ch.title}」を前へ動かしました` : `「${ch.title}」を後ろへ動かしました`);
+        break;
+      }
+      case 'enhance':
+        handleOpenEnhanceModal(ch, index);
+        break;
+      case 'refreshSummary':
+        handleRefreshSummary(ch);
+        break;
+      case 'history':
+        openHistoryModal(ch.id);
+        break;
+      case 'splitDraft':
+        handleRequestDraftSplit(ch);
+        break;
+      case 'insertBefore': {
+        const nc: Chapter = { id: Date.now().toString(), title: '新しい章', summary: '', characters: [], setting: '', mood: '', keyEvents: [], stage: ch.stage };
+        const next = [...currentProject.chapters];
+        next.splice(index, 0, nc);
+        void updateProject({ chapters: next });
+        saveChapterHistory(nc);
+        setStationSelection({ kind: 'chapter', id: nc.id });
+        break;
+      }
+      case 'delete':
+        handleDeleteChapter(ch.id);
+        break;
+      case 'write':
+        sessionStorage.setItem(`draftSelectedChapter_${currentProject.id}`, ch.id);
+        onNavigateToStep?.('draft');
+        break;
+    }
+  };
+  useEffect(() => {
+    const h = (e: Event) => chapterCommandRef.current((e as CustomEvent<ChapterCommand>).detail);
+    window.addEventListener(CHAPTER_COMMAND_EVENT, h);
+    return () => window.removeEventListener(CHAPTER_COMMAND_EVENT, h);
+  }, []);
+
   if (!currentProject) {
     return <div>プロジェクトを選択してください</div>;
   }
@@ -845,6 +958,140 @@ export const ChapterStep: React.FC<ChapterStepProps> = ({ onNavigateToStep }) =>
       onNavigateToStep('draft');
     }
   };
+
+  const modalsEl = (
+    <>
+      {/* Add Chapter Modal */}
+      <ChapterFormModal
+        isOpen={showAddForm}
+        mode="add"
+        formData={formData}
+        onFormDataChange={setFormData}
+        onClose={handleCloseModal}
+        onSubmit={handleAddChapter}
+        onCharacterToggle={(characterId) => handleCharacterToggle(characterId, false)}
+        onKeyEventChange={(index, value) => handleKeyEventChange(index, value, false)}
+        onAddKeyEvent={() => handleAddKeyEvent(false)}
+        onRemoveKeyEvent={(index) => handleRemoveKeyEvent(index, false)}
+      />
+
+      {/* Edit Chapter Modal */}
+      <ChapterFormModal
+        isOpen={showEditForm}
+        mode="edit"
+        formData={editFormData}
+        onFormDataChange={setEditFormData}
+        onClose={handleCloseEditModal}
+        onSubmit={handleUpdateChapter}
+        onCharacterToggle={(characterId) => handleCharacterToggle(characterId, true)}
+        onKeyEventChange={(index, value) => handleKeyEventChange(index, value, true)}
+        onAddKeyEvent={() => handleAddKeyEvent(true)}
+        onRemoveKeyEvent={(index) => handleRemoveKeyEvent(index, true)}
+      />
+
+
+      {/* Chapter History Modal */}
+      <ChapterHistoryModal
+        isOpen={showHistoryModal}
+        selectedChapterId={selectedChapterId}
+        histories={selectedChapterHistories}
+        onClose={() => {
+          setShowHistoryModal(false);
+          setSelectedChapterId(null);
+        }}
+        onRestore={restoreChapterFromHistory}
+      />
+
+      {/* 確認ダイアログ */}
+      <ConfirmDialog
+        isOpen={confirmDialogState.isOpen}
+        onClose={() => setConfirmDialogState({
+          isOpen: false,
+          chapterId: null,
+          chapterTitle: '',
+        })}
+        onConfirm={handleConfirmDelete}
+        title="章を削除しますか？"
+        message={`「${confirmDialogState.chapterTitle}」を削除します。\nこの操作は取り消せません。`}
+        type="danger"
+        confirmLabel="削除"
+        cancelLabel="キャンセル"
+      />
+
+      {/* AI強化モーダル */}
+      {enhanceModalState.chapter && (
+        <ChapterEnhanceModal
+          isOpen={enhanceModalState.isOpen}
+          chapter={enhanceModalState.chapter}
+          chapterIndex={enhanceModalState.chapterIndex}
+          onClose={() => setEnhanceModalState({ isOpen: false, chapter: null, chapterIndex: -1 })}
+          onApply={handleApplyEnhancement}
+          onRequestSplit={handleRequestMetadataSplit}
+          onInsertChapter={handleInsertChapter}
+          cachedResult={enhanceResultCache[enhanceModalState.chapter.id] ?? null}
+          onResult={handleEnhanceResult}
+        />
+      )}
+
+      {/* 分割プレビューモーダル */}
+      {splitPreviewState.chapter && (
+        <ChapterSplitPreview
+          isOpen={splitPreviewState.isOpen}
+          chapter={splitPreviewState.chapter}
+          chapterIndex={splitPreviewState.chapterIndex}
+          onClose={() => setSplitPreviewState({ isOpen: false, chapter: null, chapterIndex: -1 })}
+          onApplySplit={handleApplySplit}
+        />
+      )}
+
+      {/* 本文分割モーダル（逐語分割） */}
+      {draftSplitState.chapter && (
+        <ChapterDraftSplitModal
+          isOpen={draftSplitState.isOpen}
+          chapter={draftSplitState.chapter}
+          chapterIndex={draftSplitState.chapterIndex}
+          onClose={() => setDraftSplitState({ isOpen: false, chapter: null, chapterIndex: -1 })}
+          onApply={handleApplyDraftSplit}
+        />
+      )}
+    </>
+  );
+
+  if (newUi) {
+    const staleBanner = (staleChapterIds.size >= 2 || refreshProgress) ? (
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
+        <p className="text-sm text-amber-800 dark:text-amber-200 font-['Noto_Sans_JP']">
+          {staleChapterIds.size}章の概要が本文より古くなっています。概要は次の章を書くときの文脈に使われます。
+        </p>
+        <button
+          onClick={refreshProgress ? () => refreshAbortRef.current?.abort() : handleRefreshAllStaleSummaries}
+          className="flex items-center justify-center gap-1 px-3 py-1.5 bg-amber-600 text-white rounded-lg hover:bg-amber-700 text-sm font-['Noto_Sans_JP'] flex-shrink-0"
+        >
+          <RefreshCw className={`h-4 w-4 ${refreshProgress ? 'animate-spin' : ''}`} />
+          {refreshProgress ? `更新中 ${refreshProgress.current}/${refreshProgress.total}（中止）` : `まとめて作り直す（AI呼び出し${staleChapterIds.size}回）`}
+        </button>
+      </div>
+    ) : null;
+    return (
+      <div>
+        <ChapterBoard
+          project={currentProject}
+          lenses={lenses}
+          onToggleLens={toggleLens}
+          lensMarks={lensMarks}
+          staleIds={staleChapterIds}
+          banner={staleBanner}
+          onNavigateToStep={onNavigateToStep}
+          onMove={boardMove}
+          onAdd={boardAdd}
+          onTake={g => boardTake([g])}
+          onTakeMany={boardTake}
+          onGuessStages={boardGuess}
+        />
+        {modalsEl}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -995,99 +1242,7 @@ export const ChapterStep: React.FC<ChapterStepProps> = ({ onNavigateToStep }) =>
         </div>
       </div>
 
-      {/* Add Chapter Modal */}
-      <ChapterFormModal
-        isOpen={showAddForm}
-        mode="add"
-        formData={formData}
-        onFormDataChange={setFormData}
-        onClose={handleCloseModal}
-        onSubmit={handleAddChapter}
-        onCharacterToggle={(characterId) => handleCharacterToggle(characterId, false)}
-        onKeyEventChange={(index, value) => handleKeyEventChange(index, value, false)}
-        onAddKeyEvent={() => handleAddKeyEvent(false)}
-        onRemoveKeyEvent={(index) => handleRemoveKeyEvent(index, false)}
-      />
-
-      {/* Edit Chapter Modal */}
-      <ChapterFormModal
-        isOpen={showEditForm}
-        mode="edit"
-        formData={editFormData}
-        onFormDataChange={setEditFormData}
-        onClose={handleCloseEditModal}
-        onSubmit={handleUpdateChapter}
-        onCharacterToggle={(characterId) => handleCharacterToggle(characterId, true)}
-        onKeyEventChange={(index, value) => handleKeyEventChange(index, value, true)}
-        onAddKeyEvent={() => handleAddKeyEvent(true)}
-        onRemoveKeyEvent={(index) => handleRemoveKeyEvent(index, true)}
-      />
-
-
-      {/* Chapter History Modal */}
-      <ChapterHistoryModal
-        isOpen={showHistoryModal}
-        selectedChapterId={selectedChapterId}
-        histories={selectedChapterHistories}
-        onClose={() => {
-          setShowHistoryModal(false);
-          setSelectedChapterId(null);
-        }}
-        onRestore={restoreChapterFromHistory}
-      />
-
-      {/* 確認ダイアログ */}
-      <ConfirmDialog
-        isOpen={confirmDialogState.isOpen}
-        onClose={() => setConfirmDialogState({
-          isOpen: false,
-          chapterId: null,
-          chapterTitle: '',
-        })}
-        onConfirm={handleConfirmDelete}
-        title="章を削除しますか？"
-        message={`「${confirmDialogState.chapterTitle}」を削除します。\nこの操作は取り消せません。`}
-        type="danger"
-        confirmLabel="削除"
-        cancelLabel="キャンセル"
-      />
-
-      {/* AI強化モーダル */}
-      {enhanceModalState.chapter && (
-        <ChapterEnhanceModal
-          isOpen={enhanceModalState.isOpen}
-          chapter={enhanceModalState.chapter}
-          chapterIndex={enhanceModalState.chapterIndex}
-          onClose={() => setEnhanceModalState({ isOpen: false, chapter: null, chapterIndex: -1 })}
-          onApply={handleApplyEnhancement}
-          onRequestSplit={handleRequestMetadataSplit}
-          onInsertChapter={handleInsertChapter}
-          cachedResult={enhanceResultCache[enhanceModalState.chapter.id] ?? null}
-          onResult={handleEnhanceResult}
-        />
-      )}
-
-      {/* 分割プレビューモーダル */}
-      {splitPreviewState.chapter && (
-        <ChapterSplitPreview
-          isOpen={splitPreviewState.isOpen}
-          chapter={splitPreviewState.chapter}
-          chapterIndex={splitPreviewState.chapterIndex}
-          onClose={() => setSplitPreviewState({ isOpen: false, chapter: null, chapterIndex: -1 })}
-          onApplySplit={handleApplySplit}
-        />
-      )}
-
-      {/* 本文分割モーダル（逐語分割） */}
-      {draftSplitState.chapter && (
-        <ChapterDraftSplitModal
-          isOpen={draftSplitState.isOpen}
-          chapter={draftSplitState.chapter}
-          chapterIndex={draftSplitState.chapterIndex}
-          onClose={() => setDraftSplitState({ isOpen: false, chapter: null, chapterIndex: -1 })}
-          onApply={handleApplyDraftSplit}
-        />
-      )}
+      {modalsEl}
     </div>
   );
 };
