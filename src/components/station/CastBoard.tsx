@@ -83,13 +83,20 @@ export const CastBoard: React.FC<CastBoardProps> = ({ onNavigateToStep }) => {
     selectChar(id);
   };
 
-  const takeCandidate = (key: string, c: CandidateChar, group: CastGroup) => {
-    const id = ops.addChar({
+  /** 候補から人物を加える。加えた人だけ候補から外し、残りはそのまま残す（何人でも選べる） */
+  const takeCandidates = (key: string, picked: CandidateChar[], group: CastGroup) => {
+    if (!picked.length) return;
+    const ids = ops.addChars(picked.map(c => ({
       name: c.name, role: c.role, appearance: c.appearance, personality: c.personality, background: c.background,
       speechStyle: c.speechStyle || undefined, castGroup: group,
-    }, `${c.name}を「${groupLabel(group)}」に加えました`);
-    updateCastTemp(project.id, prev => { const cands = { ...prev.cands }; delete cands[key]; return { ...prev, cands }; });
-    selectChar(id);
+    })), picked.length === 1 ? `${picked[0].name}を「${groupLabel(group)}」に加えました` : `${picked.length}人を「${groupLabel(group)}」に加えました`);
+    updateCastTemp(project.id, prev => {
+      const list = (prev.cands[key] ?? []).filter(x => !picked.includes(x));
+      const cands = { ...prev.cands };
+      if (list.length) cands[key] = list; else delete cands[key];
+      return { ...prev, cands };
+    });
+    if (ids.length === 1) selectChar(ids[0]);
   };
   const dropCandidate = (key: string, i: number) => updateCastTemp(project.id, prev => {
     const list = (prev.cands[key] ?? []).filter((_, j) => j !== i);
@@ -185,7 +192,10 @@ export const CastBoard: React.FC<CastBoardProps> = ({ onNavigateToStep }) => {
     if (!list) return null;
     return (
       <div className="rounded-xl border-2 border-dashed border-ai-400 bg-ai-50/60 dark:bg-gray-900/40 p-2 space-y-2">
-        <b className="block text-[11px] text-ai-700 dark:text-ai-300">AIの候補 {list.length}人（加えた人だけ入ります）</b>
+        <div className="flex items-center gap-2">
+          <b className="flex-1 text-[11px] text-ai-700 dark:text-ai-300">AIの候補 {list.length}人（加えた人だけ入ります。何人でも選べます）</b>
+          {list.length > 1 && <button type="button" className={smallBtn} onClick={() => takeCandidates(key, list, group)}>全員加える</button>}
+        </div>
         {list.map((c, i) => (
           <div key={`${c.name}${i}`} className="rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-2 space-y-1 text-xs">
             <b className="text-sm text-gray-900 dark:text-white">{c.name}</b><span className="ml-2 text-gray-500">{c.role}</span>
@@ -193,7 +203,7 @@ export const CastBoard: React.FC<CastBoardProps> = ({ onNavigateToStep }) => {
             {c.speechStyle && <p className="font-['Noto_Serif_JP'] text-gray-800 dark:text-gray-200">{voiceLine({ speechStyle: c.speechStyle } as Character)}</p>}
             {c.reason && <p className="text-gray-500">{c.reason}</p>}
             <div className="flex gap-1">
-              <button type="button" className={priBtn} onClick={() => takeCandidate(key, c, group)}>加える</button>
+              <button type="button" className={priBtn} onClick={() => takeCandidates(key, [c], group)}>加える</button>
               <button type="button" className={smallBtn} onClick={() => dropCandidate(key, i)}>見送る</button>
             </div>
           </div>

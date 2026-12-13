@@ -50,6 +50,13 @@ export function useCastOps() {
     return id;
   }, [change]);
 
+  /** 何人かをまとめて足す（元に戻すも1回で） */
+  const addChars = useCallback((inits: Partial<Character>[], message: string): string[] => {
+    const list: Character[] = inits.map(init => ({ id: generateUUID(), name: '', role: '', appearance: '', personality: '', background: '', ...init }));
+    change(latest => ({ characters: [...latest.characters, ...list] }), message);
+    return list.map(c => c.id);
+  }, [change]);
+
   /** 人物を消す（その人の関係も一緒に。元に戻せる） */
   const removeChar = useCallback((id: string, name: string) =>
     change(latest => ({
@@ -66,5 +73,5 @@ export function useCastOps() {
   const setRelations = useCallback((fn: (list: CharacterRelationship[]) => CharacterRelationship[], message: string) =>
     change(latest => ({ relationships: fn(latest.relationships ?? []) }), message), [change]);
 
-  return { editChar, setChar, placeChar, addChar, removeChar, link, unlink, setRelations };
+  return { editChar, setChar, placeChar, addChar, addChars, removeChar, link, unlink, setRelations };
 }
