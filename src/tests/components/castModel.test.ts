@@ -4,6 +4,8 @@ import type { CharacterRelationship } from '../../types/project/character';
 import {
   applyLink,
   chapterCount,
+  circleOrder,
+  countCrossings,
   groupOf,
   guessGroup,
   openSlots,
@@ -127,5 +129,22 @@ describe('キャスト表のAIの返事', () => {
     expect(r).toHaveLength(2);
     expect(r![0]).toMatchObject({ from: 'yui', to: 'roku', type: 'mentor', reverse: null });
     expect(r![1]).toMatchObject({ from: 'yui', to: 'boss', type: 'other', reverse: 'friend', fromCallsTo: '局長' });
+  });
+});
+
+describe('相関図の並び順', () => {
+  it('交差を数える', () => {
+    expect(countCrossings(['a', 'b', 'c', 'd'], [['a', 'c'], ['b', 'd']])).toBe(1);
+    expect(countCrossings(['a', 'b', 'c', 'd'], [['a', 'b'], ['c', 'd']])).toBe(0);
+  });
+
+  it('つながる人を隣に置き、交差をなくす。先頭は指定した人', () => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const links: [string, string][] = [['a', 'd'], ['d', 'b'], ['b', 'e'], ['e', 'c'], ['c', 'f'], ['f', 'a']];
+    expect(countCrossings(ids, links)).toBeGreaterThan(0);
+    const o = circleOrder(ids, links, 'a');
+    expect(o[0]).toBe('a');
+    expect([...o].sort()).toEqual([...ids].sort());
+    expect(countCrossings(o, links)).toBe(0);
   });
 });

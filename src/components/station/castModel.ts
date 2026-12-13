@@ -413,3 +413,81 @@ export function parseRelProposals(raw: string, chars: readonly Character[]): Rel
   }
   return out.length ? out : null;
 }
+
+// ---------------------------------------------------------------------------
+// 相関図の並び順（線の交差が少なく、つながる人が近くなるように）
+// ---------------------------------------------------------------------------
+
+/** 円の上に並べたとき、線どうしが交差する数 */
+export function countCrossings(order: readonly string[], links: readonly (readonly [string, string])[]): number {
+  const at = new Map(order.map((id, i) => [id, i]));
+  const L = links.map(([x, y]) => [at.get(x), at.get(y)]).filter((l): l is [number, number] => l[0] !== undefined && l[1] !== undefined && l[0] !== l[1]).map(([x, y]) => (x < y ? [x, y] : [y, x]));
+  let n = 0;
+  for (let i = 0; i < L.length; i++) {
+    for (let j = i + 1; j < L.length; j++) {
+      const [a, b] = L[i];
+      const [c, d] = L[j];
+      if (a === c || a === d || b === c || b === d) continue;
+      if ((a < c && c < b) !== (a < d && d < b)) n++;
+    }
+  }
+  return n;
+}
+
+/**
+ * 円の上の並び順を決める。つながりの多い人から順に、すでに置いた人とよくつながる人を隣へ置き、
+ * そのあと2人ずつ入れ替えて「交差の数」と「つながる人どうしの離れ具合」が減る限り直す。
+ * first（主人公など）はいつも先頭（いちばん上）に置く。
+ */
+export function circleOrder(ids: readonly string[], links: readonly (readonly [string, string])[], first?: string): string[] {
+  if (ids.length <= 3) return [...ids];
+  const deg = new Map(ids.map(id => [id, 0]));
+  const w = new Map<string, number>();
+  const key = (x: string, y: string) => (x < y ? `${x}|${y}` : `${y}|${x}`);
+  for (const [x, y] of links) {
+    if (!deg.has(x) || !deg.has(y) || x === y) continue;
+    deg.set(x, deg.get(x)! + 1);
+    deg.set(y, deg.get(y)! + 1);
+    w.set(key(x, y), (w.get(key(x, y)) ?? 0) + 1);
+  }
+  const start = first && deg.has(first) ? first : [...ids].sort((a, b) => deg.get(b)! - deg.get(a)!)[0];
+  const order = [start];
+  const left = new Set(ids.filter(id => id !== start));
+  while (left.size) {
+    const last = order[order.length - 1];
+    let best = '';
+    let score = -1;
+    for (const id of left) {
+      const s = (w.get(key(last, id)) ?? 0) * 100 + order.reduce((a, o) => a + (w.get(key(o, id)) ?? 0), 0) * 10 + deg.get(id)!;
+      if (s > score) { score = s; best = id; }
+    }
+    order.push(best);
+    left.delete(best);
+  }
+  const n = order.length;
+  const cost = (o: readonly string[]) => {
+    const at = new Map(o.map((id, i) => [id, i]));
+    let span = 0;
+    for (const [x, y] of links) {
+      const i = at.get(x);
+      const j = at.get(y);
+      if (i === undefined || j === undefined) continue;
+      const d = Math.abs(i - j);
+      span += Math.min(d, n - d);
+    }
+    return countCrossings(o, links) * 1000 + span;
+  };
+  let cur = cost(order);
+  for (let round = 0; round < 30; round++) {
+    let improved = false;
+    for (let i = 1; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        [order[i], order[j]] = [order[j], order[i]];
+        const c = cost(order);
+        if (c < cur) { cur = c; improved = true; } else [order[i], order[j]] = [order[j], order[i]];
+      }
+    }
+    if (!improved) break;
+  }
+  return order;
+}

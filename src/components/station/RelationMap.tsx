@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import type { Project } from '../../types/project/project';
 import type { Character } from '../../types/project/character';
-import { GROUPS, LinkInput, REL_TYPES, RelPair, RelType, findPair, groupOf, isSplit, relCount, relInfo, relPairs } from './castModel';
+import { GROUPS, LinkInput, REL_TYPES, RelPair, RelType, circleOrder, findPair, groupOf, isSplit, relCount, relInfo, relPairs } from './castModel';
 import { updateCastTemp, useCastTemp } from './castStore';
 import { useCastOps } from './useCastOps';
 import { useCastAI } from './useCastAI';
@@ -35,29 +35,76 @@ interface Pick {
   callB: string;
 }
 
-function layout(chars: readonly Character[]): Record<string, Pt> {
+/** 円（楕円）の上に並べる。つながる人が隣り合い、線の交差が少ない順にする。主人公はいちばん上 */
+function layout(chars: readonly Character[], links: readonly (readonly [string, string])[]): Record<string, Pt> {
   const pos: Record<string, Pt> = {};
   const n = chars.length;
-  const rx = n > 8 ? 340 : 300;
-  const ry = n > 8 ? 170 : 150;
-  chars.forEach((c, i) => {
+  const lead = chars.find(c => groupOf(c) === 'lead')?.id;
+  const order = circleOrder(chars.map(c => c.id), links, lead);
+  const rx = n > 8 ? 330 : n > 5 ? 310 : 280;
+  const ry = n > 8 ? 160 : 150;
+  order.forEach((id, i) => {
     const a = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, n);
-    pos[c.id] = [W / 2 + rx * Math.cos(a), H / 2 + 6 + ry * Math.sin(a)];
+    pos[id] = [W / 2 + rx * Math.cos(a), H / 2 + ry * Math.sin(a)];
   });
   return pos;
 }
 
-/** 少し曲げた線（交差する線どうしのラベルが重ならないように） */
+/** 少しだけ曲げた線 */
 function curve(a: Pt, b: Pt) {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const L = Math.hypot(dx, dy) || 1;
-  const c: Pt = [(a[0] + b[0]) / 2 - (dy / L) * 60, (a[1] + b[1]) / 2 + (dx / L) * 60];
+  const bend = Math.max(12, Math.min(34, L * 0.1)) * 2;
+  const c: Pt = [(a[0] + b[0]) / 2 - (dy / L) * bend, (a[1] + b[1]) / 2 + (dx / L) * bend];
   const at = (t: number): Pt => [
     (1 - t) * (1 - t) * a[0] + 2 * t * (1 - t) * c[0] + t * t * b[0],
     (1 - t) * (1 - t) * a[1] + 2 * t * (1 - t) * c[1] + t * t * b[1],
   ];
   return { c, at };
+}
+
+interface Box { x: number; y: number; w: number; h: number }
+const hits = (p: Box, q: Box) => Math.abs(p.x - q.x) * 2 < p.w + q.w + 4 && Math.abs(p.y - q.y) * 2 < p.h + q.h + 2;
+
+interface EdgeItem {
+  key: string;
+  a: string;
+  b: string;
+  typeA: RelType;
+  typeB: RelType;
+  proposal: boolean;
+  /** ラベルの位置（お互い同じなら1つ、すれ違いなら [a側, b側]）と ≠ の位置 */
+  labels: Pt[];
+  mid: Pt;
+}
+
+/** ラベルが人物の丸・名前やほかのラベルと重ならないよう、線に沿って位置をずらす */
+function placeEdges(edges: Omit<EdgeItem, 'labels' | 'mid'>[], pos: Record<string, Pt>, names: Record<string, string>): EdgeItem[] {
+  const placed: Box[] = [];
+  for (const [id, [x, y]] of Object.entries(pos)) {
+    placed.push({ x, y, w: NODE_R * 2 + 4, h: NODE_R * 2 + 4 });
+    placed.push({ x, y: y + NODE_R + 13, w: (names[id] ?? '').length * 12 + 8, h: 16 });
+  }
+  const pickT = (at: (t: number) => Pt, ts: number[], w: number): Pt => {
+    for (const t of ts) {
+      const p = at(t);
+      const box = { x: p[0], y: p[1], w, h: 22 };
+      if (!placed.some(q => hits(box, q))) { placed.push(box); return p; }
+    }
+    const p = at(ts[0]);
+    placed.push({ x: p[0], y: p[1], w, h: 22 });
+    return p;
+  };
+  return edges.map(e => {
+    const { at } = curve(pos[e.a], pos[e.b]);
+    const mid = at(0.5);
+    if (e.typeA === e.typeB) {
+      return { ...e, mid, labels: [pickT(at, [0.5, 0.42, 0.58, 0.34, 0.66, 0.27, 0.73], e.proposal ? 84 : 68)] };
+    }
+    placed.push({ x: mid[0], y: mid[1], w: 20, h: 20 });
+    return { ...e, mid, labels: [pickT(at, [0.3, 0.24, 0.36, 0.19, 0.41], 78), pickT(at, [0.7, 0.76, 0.64, 0.81, 0.59], 78)] };
+  });
 }
 
 const Pill: React.FC<{ at: Pt; w: number; text: string; color: string }> = ({ at, w, text, color }) => (
@@ -68,19 +115,20 @@ const Pill: React.FC<{ at: Pt; w: number; text: string; color: string }> = ({ at
 );
 
 interface EdgeProps {
-  a: Pt;
-  b: Pt;
-  typeA: RelType;
-  typeB: RelType;
+  e: EdgeItem;
+  pos: Record<string, Pt>;
   nameA: string;
   nameB: string;
-  proposal?: boolean;
   selected?: boolean;
+  dim?: boolean;
   onPick?: () => void;
 }
 
-const Edge: React.FC<EdgeProps> = ({ a, b, typeA, typeB, nameA, nameB, proposal, selected, onPick }) => {
-  const { c, at } = curve(a, b);
+const Edge: React.FC<EdgeProps> = ({ e, pos, nameA, nameB, selected, dim, onPick }) => {
+  const a = pos[e.a];
+  const b = pos[e.b];
+  const { c } = curve(a, b);
+  const { proposal, typeA, typeB } = e;
   const sw = selected ? 5 : 3;
   const dash = proposal ? '6 5' : undefined;
   const iA = relInfo(typeA);
@@ -89,19 +137,19 @@ const Edge: React.FC<EdgeProps> = ({ a, b, typeA, typeB, nameA, nameB, proposal,
     tabIndex: onPick ? 0 : undefined,
     role: onPick ? 'button' : undefined,
     onClick: onPick,
-    onKeyDown: onPick ? (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(); } } : undefined,
-    className: `${onPick ? 'cursor-pointer' : ''} focus:outline-none [&:hover_path]:stroke-[5] [&:focus-visible_path]:stroke-[5]`,
+    onKeyDown: onPick ? (ev: React.KeyboardEvent) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onPick(); } } : undefined,
+    className: `${onPick ? 'cursor-pointer' : ''} transition-opacity focus:outline-none [&:hover_path]:stroke-[5] [&:focus-visible_path]:stroke-[5]`,
+    opacity: dim ? 0.13 : 1,
   };
   if (typeA === typeB) {
-    const m = at(0.5);
     return (
       <g {...common} aria-label={`${nameA}と${nameB}：${iA.label}${proposal ? '（AIの案）' : ''}`}>
         <path d={`M${a[0]},${a[1]} Q${c[0]},${c[1]} ${b[0]},${b[1]}`} fill="none" stroke={iA.color} strokeWidth={sw} strokeDasharray={dash} />
-        <Pill at={m} w={proposal ? 84 : 68} text={`${iA.label}${proposal ? '（案）' : ''}`} color={iA.color} />
+        <Pill at={e.labels[0]} w={proposal ? 84 : 68} text={`${iA.label}${proposal ? '（案）' : ''}`} color={iA.color} />
       </g>
     );
   }
-  const m = at(0.5);
+  const m = e.mid;
   const q1: Pt = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
   const q2: Pt = [(c[0] + b[0]) / 2, (c[1] + b[1]) / 2];
   return (
@@ -110,8 +158,8 @@ const Edge: React.FC<EdgeProps> = ({ a, b, typeA, typeB, nameA, nameB, proposal,
       <path d={`M${m[0]},${m[1]} Q${q2[0]},${q2[1]} ${b[0]},${b[1]}`} fill="none" stroke={iB.color} strokeWidth={sw} strokeDasharray={dash} />
       <circle cx={m[0]} cy={m[1]} r={9} className="fill-white dark:fill-gray-800 stroke-gray-800 dark:stroke-gray-200" />
       <text x={m[0]} y={m[1] + 4} textAnchor="middle" fontSize={11} fontWeight={700} className="fill-gray-800 dark:fill-gray-100">≠</text>
-      <Pill at={at(0.27)} w={78} text={`${iA.label} →`} color={iA.color} />
-      <Pill at={at(0.73)} w={78} text={`← ${iB.label}`} color={iB.color} />
+      <Pill at={e.labels[0]} w={78} text={`${iA.label} →`} color={iA.color} />
+      <Pill at={e.labels[1]} w={78} text={`← ${iB.label}`} color={iB.color} />
     </g>
   );
 };
@@ -140,8 +188,15 @@ export const RelationMap: React.FC<{ project: Project }> = ({ project }) => {
   const temp = useCastTemp(project.id);
   const sel = useStationSelection();
   const chars = project.characters;
-  const pos = useMemo(() => layout(chars), [chars]);
   const pairs = useMemo(() => relPairs(project), [project]);
+  // 並び順は人数とつながり方で決まる（線を足すたびに大きく動かないよう、つながりの組だけを見る）
+  const linkKey = pairs.map(p => `${p.a}|${p.b}`).sort().join(',');
+  const pos = useMemo(
+    () => layout(chars, linkKey ? linkKey.split(',').map(k => k.split('|') as [string, string]) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chars.map(c => `${c.id}:${c.castGroup ?? ''}:${c.role}`).join(','), linkKey],
+  );
+  const [hover, setHover] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [ghost, setGhost] = useState<{ from: string; p: Pt; over: string | null } | null>(null);
@@ -231,6 +286,14 @@ export const RelationMap: React.FC<{ project: Project }> = ({ project }) => {
   const lonely = chars.filter(c => !relCount(pairs, c.id));
   const busyRels = ai.busy('rels');
   const selectedId = sel?.kind === 'character' ? sel.id : null;
+  const names = useMemo(() => Object.fromEntries(chars.map(c => [c.id, c.name || '名前なし'])), [chars]);
+  const edges = useMemo(() => placeEdges([
+    ...pairs.map(p => ({ key: `${p.a}|${p.b}`, a: p.a, b: p.b, typeA: p.typeA, typeB: p.typeB, proposal: false })),
+    ...temp.rels.filter(r => pos[r.from] && pos[r.to]).map((r, i) => ({ key: `prop${i}`, a: r.from, b: r.to, typeA: r.type, typeB: r.reverse ?? r.type, proposal: true })),
+  ], pos, names), [pairs, temp.rels, pos, names]);
+  /** 選んだ人（または指している人）の線だけを濃く出す */
+  const focus = ghost ? null : hover ?? selectedId;
+  const focusOn = (e: EdgeItem) => !!focus && (e.a === focus || e.b === focus);
 
   const takeProposal = (i: number) => {
     const r = temp.rels[i];
@@ -247,19 +310,20 @@ export const RelationMap: React.FC<{ project: Project }> = ({ project }) => {
   return (
     <div className="space-y-2">
       <div ref={boxRef} className="relative rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
-        <p className="px-3 pt-2 text-xs text-gray-500 dark:text-gray-400">人物の丸から別の人物の丸へドラッグすると、線を引いて関係を選べます。押すだけなら、その人を選びます。線を押すと下で直せます。</p>
+        <p className="px-3 pt-2 text-xs text-gray-500 dark:text-gray-400">人物の丸から別の人物の丸へドラッグすると、線を引いて関係を選べます。押すだけなら、その人を選びます。線を押すと下で直せます。人物を選ぶか指すと、その人の線だけが濃くなります。</p>
         <div className="overflow-x-auto">
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[600px] h-auto select-none touch-none" role="img" aria-label="人物相関図">
-          {pairs.map(p => (
+          {edges.filter(e => !focusOn(e)).concat(edges.filter(focusOn)).map(e => (
             <Edge
-              key={`${p.a}|${p.b}`}
-              a={pos[p.a]} b={pos[p.b]} typeA={p.typeA} typeB={p.typeB} nameA={nameOf(p.a)} nameB={nameOf(p.b)}
-              selected={!!editing && editing.a === p.a && editing.b === p.b}
-              onPick={() => { setPick(null); setEdit({ a: p.a, b: p.b }); }}
+              key={e.key}
+              e={e}
+              pos={pos}
+              nameA={nameOf(e.a)}
+              nameB={nameOf(e.b)}
+              dim={!!focus && !focusOn(e)}
+              selected={!e.proposal && !!editing && editing.a === e.a && editing.b === e.b}
+              onPick={e.proposal ? undefined : () => { setPick(null); setEdit({ a: e.a, b: e.b }); }}
             />
-          ))}
-          {temp.rels.map((r, i) => pos[r.from] && pos[r.to] && (
-            <Edge key={`prop${i}`} a={pos[r.from]} b={pos[r.to]} typeA={r.type} typeB={r.reverse ?? r.type} nameA={nameOf(r.from)} nameB={nameOf(r.to)} proposal />
           ))}
           {pick && <line x1={pos[pick.from][0]} y1={pos[pick.from][1]} x2={pos[pick.to][0]} y2={pos[pick.to][1]} className="stroke-gray-800 dark:stroke-gray-200" strokeWidth={3} strokeDasharray="6 5" />}
           {ghost && <line x1={pos[ghost.from][0]} y1={pos[ghost.from][1]} x2={ghost.p[0]} y2={ghost.p[1]} className="stroke-gray-800 dark:stroke-gray-200 pointer-events-none" strokeWidth={3} strokeDasharray="6 5" />}
@@ -276,6 +340,8 @@ export const RelationMap: React.FC<{ project: Project }> = ({ project }) => {
                 aria-label={`${c.name || '名前なし'}（押すと選ぶ・ドラッグで線を引く）`}
                 className="cursor-grab focus:outline-none"
                 onPointerDown={e => startLink(e, c.id)}
+                onPointerEnter={() => setHover(c.id)}
+                onPointerLeave={() => setHover(h => (h === c.id ? null : h))}
                 onKeyDown={e => { if (e.key === 'Enter') { setStationSelection({ kind: 'character', id: c.id }); requestCompanion({ mode: 'sel' }); } }}
               >
                 <circle cx={x} cy={y} r={NODE_R} fill={color} />
@@ -288,7 +354,7 @@ export const RelationMap: React.FC<{ project: Project }> = ({ project }) => {
                   <text x={x} y={y + 5} textAnchor="middle" fontSize={14} fontWeight={700} fill="#fff">{(c.name || '？')[0]}</text>
                 )}
                 <circle cx={x} cy={y} r={NODE_R} fill="none" className={on ? 'stroke-gray-900 dark:stroke-white' : 'stroke-white dark:stroke-gray-800'} strokeWidth={on ? 4 : 3} />
-                <text x={x} y={y + NODE_R + 17} textAnchor="middle" fontSize={12} className="fill-gray-800 dark:fill-gray-100">{c.name || '名前なし'}</text>
+                <text x={x} y={y + NODE_R + 17} textAnchor="middle" fontSize={12} paintOrder="stroke" strokeWidth={4} strokeLinejoin="round" className="fill-gray-800 dark:fill-gray-100 stroke-white dark:stroke-gray-800">{c.name || '名前なし'}</text>
               </g>
             );
           })}
