@@ -408,3 +408,20 @@ export const OPEN_NARRATIVE_EVENT = 'station:open-narrative';
 export function requestOpenNarrative(chapterId: string): void {
   window.dispatchEvent(new CustomEvent<string>(OPEN_NARRATIVE_EVENT, { detail: chapterId }));
 }
+
+// ---------------------------------------------------------------------------
+// 画面の別の場所から駅を移る（右パネルの所見 → 執筆の駅など）
+// ---------------------------------------------------------------------------
+
+export const GO_STEP_EVENT = 'station:go-step';
+
+export function requestStep(step: Step): void {
+  window.dispatchEvent(new CustomEvent<Step>(GO_STEP_EVENT, { detail: step }));
+}
+
+/** 執筆の駅で、この章を開く（執筆の画面は sessionStorage の章を読んで開く） */
+export function openChapterInDraft(projectId: string, chapterId: string): void {
+  try { sessionStorage.setItem(`draftSelectedChapter_${projectId}`, chapterId); } catch { /* 開けなくても駅は移る */ }
+  window.dispatchEvent(new CustomEvent('draftChapterSelected', { detail: { chapterId, projectId, source: 'station' } }));
+  requestStep('draft');
+}

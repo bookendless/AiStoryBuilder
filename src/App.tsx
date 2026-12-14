@@ -12,6 +12,7 @@ import {
   SynopsisStationWithSuspense as SynopsisStation,
   CastStationWithSuspense as CastStation,
   SeedStationWithSuspense as SeedStation,
+  ReviewStationWithSuspense as ReviewStation,
   SynopsisStepWithSuspense as SynopsisStep,
   ChapterStepWithSuspense as ChapterStep,
   DraftStepWithSuspense as DraftStep,
@@ -37,6 +38,7 @@ import { useErrorHandler } from './hooks/useErrorHandler';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import { RouteNav } from './components/station/RouteNav';
 import { ShelfDock } from './components/station/ShelfDock';
+import { GO_STEP_EVENT } from './components/station/stationModel';
 import { useNewUi } from './constants/newUi';
 import { Onboarding } from './components/Onboarding';
 import { MobileMenu } from './components/MobileMenu';
@@ -246,6 +248,12 @@ const AppContent: React.FC = () => {
   const { handleError } = useErrorHandler();
   const { showWarning } = useToast();
   const [currentStep, setCurrentStep] = useState<Step>('home');
+  // 新UIの右パネルなど、画面の別の場所から駅を移る
+  useEffect(() => {
+    const go = (e: Event) => setCurrentStep((e as CustomEvent<Step>).detail);
+    window.addEventListener(GO_STEP_EVENT, go);
+    return () => window.removeEventListener(GO_STEP_EVENT, go);
+  }, []);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const breakpoint = useBreakpoint();
   const isDesktop = breakpoint === 'desktop';
@@ -499,7 +507,7 @@ const AppContent: React.FC = () => {
       case 'draft':
         return <DraftStep onNavigateToStep={setCurrentStep} />;
       case 'review':
-        return <ReviewStep onNavigateToStep={setCurrentStep} />;
+        return newUi ? <ReviewStation onNavigateToStep={setCurrentStep} /> : <ReviewStep onNavigateToStep={setCurrentStep} />;
       case 'export':
         return <ExportStep onNavigateToStep={setCurrentStep} />;
       default:

@@ -22,6 +22,7 @@ import {
   filledFields,
   groupLabel,
   groupOf,
+  guessGroup,
   isGuessedGroup,
   openSlots,
   relCount,
@@ -83,13 +84,17 @@ export const CastBoard: React.FC<CastBoardProps> = ({ onNavigateToStep }) => {
     selectChar(id);
   };
 
-  /** 候補から人物を加える。加えた人だけ候補から外し、残りはそのまま残す（何人でも選べる） */
-  const takeCandidates = (key: string, picked: CandidateChar[], group: CastGroup) => {
+  /** 候補から人物を加える。加えた人だけ候補から外し、残りはそのまま残す（何人でも選べる）。group が null なら一人ずつの列に置く */
+  const takeCandidates = (key: string, picked: CandidateChar[], group: CastGroup | null) => {
     if (!picked.length) return;
+    const colOf = (c: CandidateChar) => group ?? c.group ?? guessGroup(c.role);
+    const msg = picked.length === 1
+      ? `${picked[0].name}を「${groupLabel(colOf(picked[0]))}」に加えました`
+      : group ? `${picked.length}人を「${groupLabel(group)}」に加えました` : `${picked.length}人を加えました`;
     const ids = ops.addChars(picked.map(c => ({
       name: c.name, role: c.role, appearance: c.appearance, personality: c.personality, background: c.background,
-      speechStyle: c.speechStyle || undefined, castGroup: group,
-    })), picked.length === 1 ? `${picked[0].name}を「${groupLabel(group)}」に加えました` : `${picked.length}人を「${groupLabel(group)}」に加えました`);
+      speechStyle: c.speechStyle || undefined, castGroup: colOf(c),
+    })), msg);
     updateCastTemp(project.id, prev => {
       const list = (prev.cands[key] ?? []).filter(x => !picked.includes(x));
       const cands = { ...prev.cands };
@@ -187,18 +192,22 @@ export const CastBoard: React.FC<CastBoardProps> = ({ onNavigateToStep }) => {
     );
   };
 
-  const candidates = (key: string, group: CastGroup) => {
+  const candidates = (key: string, group: CastGroup | null) => {
     const list = temp.cands[key];
     if (!list) return null;
     return (
       <div className="rounded-xl border-2 border-dashed border-ai-400 bg-ai-50/60 dark:bg-gray-900/40 p-2 space-y-2">
         <div className="flex items-center gap-2">
-          <b className="flex-1 text-[11px] text-ai-700 dark:text-ai-300">AIの候補 {list.length}人（加えた人だけ入ります。何人でも選べます）</b>
+          <b className="flex-1 text-[11px] text-ai-700 dark:text-ai-300">{group ? 'AIの候補' : 'AIがまとめて作った人物'} {list.length}人（加えた人だけ入ります。何人でも選べます{group ? '' : '。列は役割から推定し、あとでドラッグで移せます'}）</b>
           {list.length > 1 && <button type="button" className={smallBtn} onClick={() => takeCandidates(key, list, group)}>全員加える</button>}
+          {!group && <button type="button" className={smallBtn} onClick={() => updateCastTemp(project.id, prev => { const cands = { ...prev.cands }; delete cands[key]; return { ...prev, cands }; })}>全員見送る</button>}
         </div>
+        <div className={group ? 'space-y-2' : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2'}>
         {list.map((c, i) => (
           <div key={`${c.name}${i}`} className="rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-2 space-y-1 text-xs">
             <b className="text-sm text-gray-900 dark:text-white">{c.name}</b><span className="ml-2 text-gray-500">{c.role}</span>
+            {!group && <span className="ml-2 inline-block whitespace-nowrap rounded px-1 text-[10px] text-white" style={{ background: GROUPS.find(g => g.key === (c.group ?? guessGroup(c.role)))?.color }}>{groupLabel(c.group ?? guessGroup(c.role))}の列へ</span>}
+            {!group && c.appearance && <p className="text-gray-600 dark:text-gray-400">{c.appearance}</p>}
             {c.personality && <p className="text-gray-700 dark:text-gray-300">{c.personality}</p>}
             {c.speechStyle && <p className="font-['Noto_Serif_JP'] text-gray-800 dark:text-gray-200">{voiceLine({ speechStyle: c.speechStyle } as Character)}</p>}
             {c.reason && <p className="text-gray-500">{c.reason}</p>}
@@ -208,6 +217,7 @@ export const CastBoard: React.FC<CastBoardProps> = ({ onNavigateToStep }) => {
             </div>
           </div>
         ))}
+        </div>
       </div>
     );
   };
@@ -272,10 +282,30 @@ export const CastBoard: React.FC<CastBoardProps> = ({ onNavigateToStep }) => {
         </div>
         <span className="flex-1" />
         <button type="button" className={toolBtn} onClick={() => addChar(lead ? 'side' : 'lead')}><Plus className="h-4 w-4" aria-hidden="true" />人物を足す</button>
+        <button type="button" className={toolBtn} disabled={ai.busy('bulk')} onClick={() => { setView('cast'); void ai.bulkCreate(); }} title="作品の情報から、主人公を含めた主要な人物をまとめて作ります。押したときに1回だけAIを使います">
+          {ai.busy('bulk') ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}主要な人物をまとめて作る
+        </button>
         <button type="button" className={toolBtn} disabled={ai.busy('group:side')} onClick={() => { setView('cast'); void ai.suggest({ group: 'side' }); }} title="押したときに1回だけAIを使います">
           {ai.busy('group:side') ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}足りない人物をAIに提案させる
         </button>
       </div>
+
+      {view === 'cast' && !chars.length && !temp.cands.bulk && (
+        <div className="rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600 p-4 text-sm text-gray-600 dark:text-gray-300 space-y-2">
+          <b className="block text-gray-900 dark:text-white">まだ人物がいません</b>
+          <span className="block">物語の種やあらすじから、主人公を含めた主要な人物をまとめて作れます。作った人は候補として出るので、加えたい人だけ選べます。</span>
+          <button type="button" disabled={ai.busy('bulk')} onClick={() => void ai.bulkCreate()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ai-700 hover:bg-ai-800 text-white text-sm font-bold disabled:opacity-60" title="押したときに1回だけAIを使います">
+            {ai.busy('bulk') ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
+            {ai.busy('bulk') ? '作っています…' : '主要な人物をまとめて作る'}
+          </button>
+        </div>
+      )}
+
+      {view === 'cast' && temp.cands.bulk && (
+        <section aria-label="まとめて作った人物">
+          {candidates('bulk', null)}
+        </section>
+      )}
 
       {view === 'cast' && (
         <section aria-label="キャスト表" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5 items-start">

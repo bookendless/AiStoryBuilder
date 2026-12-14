@@ -31,7 +31,9 @@ export const groupLabel = (g: CastGroup) => GROUPS.find(x => x.key === g)?.label
 /** 役割の文字から列を推定する */
 export function guessGroup(role: string | undefined): CastGroup {
   const r = role ?? '';
-  if (/主人公|主役|ヒロイン/.test(r)) return 'lead';
+  // 「主人公の相棒」「主人公を導く」のように、主人公との関わりを言っているだけのものは主人公にしない
+  const self = r.replace(/(主人公|主役)(の|を|と|に|へ|から|が)/g, '');
+  if (/主人公|主役|ヒロイン/.test(self)) return 'lead';
   if (/敵|対立|悪役|ライバル|黒幕|宿敵|ボス/.test(r)) return 'opp';
   if (/師|導|味方|相棒|仲間|親友|友人|助手|協力|守護/.test(r)) return 'ally';
   return 'side';
@@ -245,6 +247,8 @@ export interface CandidateChar {
   background: string;
   speechStyle: string;
   reason: string;
+  /** まとめて作ったときの列（なければ置く列を呼び出し側が決める） */
+  group?: CastGroup;
 }
 
 /** 空いている役まわり（または列）に合う人物の候補を3人 */

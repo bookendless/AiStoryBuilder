@@ -26,6 +26,9 @@ import {
   relPairs,
 } from './castModel';
 import { updateCastTemp } from './castStore';
+import { extractCharactersFromContent } from '../../utils/characterParser';
+import { CHARACTER_GENERATION } from '../../constants/character';
+import { guessGroup } from './castModel';
 
 export const castTaskKey = (pid: string, key: string) => `${pid}:cast:${key}`;
 export const fieldTask = (charId: string, field: CastField) => `field:${charId}:${field}`;
@@ -146,7 +149,50 @@ export function useCastAI() {
     });
   }, [currentProject, run, call, showError, showSuccess]);
 
+  /**
+   * 作品の情報から、主人公を含めた主要な人物をまとめて作る（旧画面の「自動生成（一括作成）」と同じ頼み方）。
+   * 結果は候補として出し、加えた人だけ入る。
+   */
+  const bulkCreate = useCallback(() => {
+    const project = currentProject;
+    if (!project) return Promise.resolve();
+    return run('bulk', '主要な人物をまとめて作っています', async signal => {
+      const plot = project.plot ?? ({} as typeof project.plot);
+      const prompt = aiService.buildPrompt('character', 'create', {
+        title: project.title || '未設定',
+        theme: project.theme || project.projectTheme || '未設定',
+        description: project.description || '未設定',
+        mainGenre: project.mainGenre || project.genre || '未設定',
+        subGenre: project.subGenre || '未設定',
+        targetReader: project.targetReader || '未設定',
+        plotTheme: plot.theme || '',
+        plotSetting: plot.setting || '',
+        plotHook: plot.hook || '',
+        protagonistGoal: plot.protagonistGoal || '',
+        mainObstacle: plot.mainObstacle || '',
+        role: '主要キャラクター',
+        synopsis: project.synopsis || '',
+      });
+      const content = await call(prompt, signal);
+      if (signal.aborted) return;
+      const preferred = ['openai', 'claude', 'gemini'].includes(settings.provider) ? 'json' : 'text';
+      const parsed = extractCharactersFromContent(content, CHARACTER_GENERATION.PARSING_MAX, preferred);
+      const taken = new Set(project.characters.map(c => c.name.trim()).filter(Boolean));
+      const list = parsed.characters
+        .filter(c => c.name?.trim() && !taken.has(c.name.trim()))
+        .map(c => ({
+          name: c.name.trim(), role: c.role ?? '', appearance: c.appearance ?? '', personality: c.personality ?? '',
+          background: c.background ?? '', speechStyle: c.speechStyle ?? '', reason: '', group: guessGroup(c.role),
+        }));
+      if (!list.length) {
+        showError(parsed.characters.length ? '作った人物は、もういる人と名前が同じでした。' : 'AIの返事から人物を読み取れませんでした。もう一度試してください。');
+        return;
+      }
+      updateCastTemp(project.id, prev => ({ ...prev, cands: { ...prev.cands, bulk: list } }));
+    });
+  }, [currentProject, run, call, settings.provider, showError]);
+
   const busy = (key: string) => !!pid && isKeyActive(castTaskKey(pid, key));
 
-  return { suggest, proposeFields, compareVoices, proposeRels, busy, canSendImage };
+  return { suggest, proposeFields, compareVoices, proposeRels, bulkCreate, busy, canSendImage };
 }
