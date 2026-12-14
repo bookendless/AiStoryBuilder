@@ -46,6 +46,9 @@ describe('キャスト表', () => {
     expect(groupOf(p.characters[2])).toBe('side');
     expect(guessGroup('ライバルの配達人')).toBe('opp');
     expect(guessGroup('パン屋の娘')).toBe('side');
+    expect(guessGroup('16歳、男性、主人公の相棒')).toBe('ally');
+    expect(guessGroup('主人公を追う刑事、宿敵')).toBe('opp');
+    expect(guessGroup('17歳、女性、主人公')).toBe('lead');
   });
 
   it('口調の見本は「」の台詞を優先する', () => {
