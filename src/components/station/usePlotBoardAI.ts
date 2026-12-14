@@ -38,6 +38,7 @@ import {
   tensionShifts,
 } from './plotBoardModel';
 import { getPlotBoardTemp, updatePlotBoardTemp } from './plotBoardStore';
+import { noteRaw, useReadFailure } from './aiReadLog';
 
 const NOTE: Record<StageMode, string> = {
   write: 'AIの案',
@@ -66,6 +67,7 @@ export function usePlotBoardAI() {
   const { startTask, completeTask, isKeyActive } = useGeneration();
   const { proposeResult } = usePendingResult();
   const { showError, showSuccess } = useToast();
+  const readFailed = useReadFailure('構成');
 
   const call = useCallback(async (prompt: string, signal: AbortSignal) => {
     const res = await aiService.generateContent({
@@ -78,7 +80,9 @@ export function usePlotBoardAI() {
       purpose: 'plan',
     });
     if (res.error) throw new Error(res.error);
-    return res.content ?? '';
+    const out = res.content ?? '';
+    noteRaw(out);
+    return out;
   }, [settings, currentProject?.id]);
 
   const guard = useCallback(() => {
@@ -102,7 +106,7 @@ export function usePlotBoardAI() {
       if (signal.aborted) return;
       const text = parseStageText(content);
       if (!text) {
-        showError('AIの返事を読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事を読み取れませんでした。もう一度試してください。');
         return;
       }
       updatePlotBoardTemp(project.id, prev => ({ ...prev, props: { ...prev.props, [key]: { text, note: NOTE[mode] } } }));
@@ -111,7 +115,7 @@ export function usePlotBoardAI() {
     } finally {
       completeTask(id);
     }
-  }, [guard, currentProject, startTask, completeTask, call, showError]);
+  }, [guard, currentProject, startTask, completeTask, call, showError, readFailed]);
 
   /** 受け取り箱に構成案を届ける。compare なら届いたらすぐ盤の上で比べる */
   const deliver = useCallback((project: Project, structure: StructureKey, fields: Record<string, string>, label: string, compare: boolean) => {
@@ -142,7 +146,7 @@ export function usePlotBoardAI() {
       if (signal.aborted) return;
       const fields = readStageFields(content, stagesOf(s));
       if (!Object.keys(fields).length) {
-        showError('AIの返事から構成を読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事から構成を読み取れませんでした。もう一度試してください。');
         return;
       }
       deliver(project, s, fields, `${reverse && project.plot?.ending?.trim() ? '結末から逆算した' : 'AIの'}構成案（${STRUCTURE_LABELS[s]}）`, false);
@@ -151,7 +155,7 @@ export function usePlotBoardAI() {
     } finally {
       completeTask(id);
     }
-  }, [guard, currentProject, startTask, completeTask, call, showError, deliver]);
+  }, [guard, currentProject, startTask, completeTask, call, showError, deliver, readFailed]);
 
   /** 今の枠組みの内容を、別の枠組みへ移し替えた案。届いたら盤の上で比べる */
   const migrate = useCallback(async (project: Project, from: StructureKey, to: StructureKey) => {
@@ -162,7 +166,7 @@ export function usePlotBoardAI() {
       if (signal.aborted) return;
       const fields = readStageFields(content, stagesOf(to));
       if (!Object.keys(fields).length) {
-        showError('AIの返事から構成を読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事から構成を読み取れませんでした。もう一度試してください。');
         return;
       }
       deliver(project, to, fields, `${STRUCTURE_LABELS[from]}からの移し替え案（${STRUCTURE_LABELS[to]}）`, true);
@@ -171,7 +175,7 @@ export function usePlotBoardAI() {
     } finally {
       completeTask(id);
     }
-  }, [guard, startTask, completeTask, call, showError, deliver]);
+  }, [guard, startTask, completeTask, call, showError, deliver, readFailed]);
 
   /** あらすじと章から、近い枠組みと各段階の内容を推定する（忠実抽出） */
   const infer = useCallback(async () => {
@@ -200,9 +204,10 @@ export function usePlotBoardAI() {
       });
       if (signal.aborted) return;
       if (res.error) throw new Error(res.error);
+      noteRaw(res.content ?? '');
       const r = parseStructureInference(res.content ?? '');
       if (!r || !Object.keys(r.fields).length) {
-        showError('AIの返事から構成を読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事から構成を読み取れませんでした。もう一度試してください。');
         return;
       }
       deliver(project, r.structure as StructureKey, r.fields, `推定した構成（${STRUCTURE_LABELS[r.structure as StructureKey]}）${r.reason ? `：${r.reason}` : ''}`, false);
@@ -211,7 +216,7 @@ export function usePlotBoardAI() {
     } finally {
       completeTask(id);
     }
-  }, [guard, currentProject, settings, startTask, completeTask, showError, deliver]);
+  }, [guard, currentProject, settings, startTask, completeTask, showError, deliver, readFailed]);
 
   /** 一貫性の確認。段階ごとの指摘として盤に出す */
   const check = useCallback(async () => {
@@ -224,7 +229,7 @@ export function usePlotBoardAI() {
       if (signal.aborted) return;
       const list = parseCheck(content, stagesOf(s));
       if (!list) {
-        showError('AIの返事を読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事を読み取れませんでした。もう一度試してください。');
         return;
       }
       updatePlotBoardTemp(project.id, prev => ({ ...prev, issues: { structure: s, list } }));
@@ -234,7 +239,7 @@ export function usePlotBoardAI() {
     } finally {
       completeTask(id);
     }
-  }, [guard, currentProject, startTask, completeTask, call, showError, showSuccess]);
+  }, [guard, currentProject, startTask, completeTask, call, showError, showSuccess, readFailed]);
 
   /** 曲線を動かした段階に、起伏に合わせた書き直し案を出す。動かした段階がなければ false */
   const fitTension = useCallback((): boolean => {

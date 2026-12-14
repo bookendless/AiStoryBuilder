@@ -16,6 +16,7 @@ import { FindingWithDone, buildFindings, evaluationTarget, modeLabel } from './r
 import { setFindingCache, setLastEvaluation } from './reviewStore';
 import { openChapterInDraft, requestOpenTool, requestStep } from './stationModel';
 import type { FindingAction } from './reviewModel';
+import { useReadFailure } from './aiReadLog';
 
 /** 本文の計測（AIなし）。本文が変わったときだけ測り直す */
 export function useMetrics(p: Project | null) {
@@ -105,6 +106,7 @@ export function useReviewAI() {
   const { settings, isConfigured } = useAI();
   const { startTask, completeTask, isKeyActive } = useGeneration();
   const { showError, showSuccess } = useToast();
+  const readFailed = useReadFailure('分析');
   const pid = currentProject?.id ?? '';
 
   /** 講評してもらい、そのまま保存する（押したときに1回だけ） */
@@ -131,7 +133,7 @@ export function useReviewAI() {
         },
       }, settings);
       if (!result.score && !result.weaknesses.length && !result.strengths.length) {
-        showError('AIの返事から講評を読み取れませんでした。保存はしていません。もう一度試してください。');
+        readFailed('AIの返事から講評を読み取れませんでした。保存はしていません。もう一度試してください。');
         return;
       }
       const saved: SavedEvaluation = { ...result, id: generateUUID(), date: new Date(), mode, targetType: t.type, targetTitle: t.title };
@@ -143,7 +145,7 @@ export function useReviewAI() {
     } finally {
       completeTask(id);
     }
-  }, [currentProject, isConfigured, settings, isKeyActive, startTask, completeTask, updateProject, showError, showSuccess]);
+  }, [currentProject, isConfigured, settings, isKeyActive, startTask, completeTask, updateProject, showError, showSuccess, readFailed]);
 
   const busy = !!pid && isKeyActive(evalTaskKey(pid));
   return { evaluate, busy };
