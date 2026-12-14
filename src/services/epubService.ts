@@ -18,6 +18,18 @@ export interface EpubOptions {
   includeSynopsis: boolean;
   /** 著者名（奥付・メタデータ用） */
   author?: string;
+  /** 1〜2桁の半角数字を縦中横で組む（縦書きのとき） */
+  tcy?: boolean;
+  /** 紹介文のページ（本文の前に置く） */
+  intro?: string;
+}
+
+/** タグと文字参照の外にある1〜2桁の数字を縦中横にする */
+function wrapTcy(html: string): string {
+  return html
+    .split(/(<[^>]+>)/)
+    .map(part => (part.startsWith('<') ? part : part.replace(/&[^;\s]+;|[0-9]+/g, m => (m.startsWith('&') || m.length > 2 ? m : `<span class="tcy">${m}</span>`))))
+    .join('');
 }
 
 /**
@@ -32,14 +44,15 @@ function stripInvalidXmlChars(text: string): string {
 }
 
 /** 章本文をXHTMLの段落列へ変換（ルビ・傍点記法対応） */
-function draftToXhtmlBody(draft: string): string {
+function draftToXhtmlBody(draft: string, tcy = false): string {
   return stripInvalidXmlChars(draft)
     .split('\n')
     .map(line => {
       if (!line.trim()) {
         return '<p class="blank">&#160;</p>';
       }
-      return `<p>${rubyNotationToHtml(line, escapeHtml)}</p>`;
+      const html = rubyNotationToHtml(line, escapeHtml);
+      return `<p>${tcy ? wrapTcy(html) : html}</p>`;
     })
     .join('\n');
 }
@@ -93,6 +106,11 @@ p.blank {
 ruby rt {
   font-size: 0.5em;
 }
+.tcy {
+  text-combine-upright: all;
+  -webkit-text-combine: horizontal;
+  -epub-text-combine: horizontal;
+}
 .emphasis-dots {
   text-emphasis: filled sesame;
   -webkit-text-emphasis: filled sesame;
@@ -134,16 +152,23 @@ export function generateEpub(project: Project, options: EpubOptions): Uint8Array
   // コンテンツページ
   const contentEntries: Array<{ id: string; href: string; title: string }> = [];
 
+  const tcy = !!options.tcy && options.vertical;
+
+  if (options.intro?.trim()) {
+    files['OEBPS/intro.xhtml'] = strToU8(buildChapterXhtml('紹介', draftToXhtmlBody(options.intro, tcy)));
+    contentEntries.push({ id: 'intro', href: 'intro.xhtml', title: '紹介' });
+  }
+
   if (options.includeSynopsis && project.synopsis.trim()) {
     files['OEBPS/synopsis.xhtml'] = strToU8(
-      buildChapterXhtml('あらすじ', draftToXhtmlBody(project.synopsis))
+      buildChapterXhtml('あらすじ', draftToXhtmlBody(project.synopsis, tcy))
     );
     contentEntries.push({ id: 'synopsis', href: 'synopsis.xhtml', title: 'あらすじ' });
   }
 
   chapters.forEach(chapter => {
     files[`OEBPS/${chapter.id}.xhtml`] = strToU8(
-      buildChapterXhtml(chapter.title, draftToXhtmlBody(chapter.draft))
+      buildChapterXhtml(chapter.title, draftToXhtmlBody(chapter.draft, tcy))
     );
     contentEntries.push({ id: chapter.id, href: `${chapter.id}.xhtml`, title: chapter.title });
   });

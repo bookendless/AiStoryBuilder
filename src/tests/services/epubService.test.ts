@@ -109,4 +109,17 @@ describe('canGenerateEpub', () => {
     expect(canGenerateEpub(project)).toBe(false);
     expect(canGenerateEpub(null)).toBe(false);
   });
+
+  it('縦中横と紹介文のページ（新UIの書き出しの駅から）', () => {
+    const p = createProject();
+    p.chapters[0].draft = '12時に100人と3人。&<>';
+    const files = unzipSync(generateEpub(p, { vertical: true, includeSynopsis: false, tcy: true, intro: '紹介の文。' }));
+    const body = strFromU8(files['OEBPS/chapter-1.xhtml']);
+    expect(body).toContain('<span class="tcy">12</span>時に100人と<span class="tcy">3</span>人。&amp;&lt;&gt;');
+    expect(Object.keys(files)).toContain('OEBPS/intro.xhtml');
+    expect(strFromU8(files['OEBPS/content.opf'])).toContain('idref="intro"');
+    // 横書きでは縦中横にしない
+    const h = unzipSync(generateEpub(p, { vertical: false, includeSynopsis: false, tcy: true }));
+    expect(strFromU8(h['OEBPS/chapter-1.xhtml'])).not.toContain('class="tcy"');
+  });
 });
