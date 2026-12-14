@@ -5,6 +5,7 @@ import type { Station } from './stationModel';
 import type { CompanionMode, StationSelection } from './selection';
 import { STRUCTURE_STAGES } from './chapterBoardModel';
 import { railOf } from './synopsisRailModel';
+import { fieldOf, isSeedKey, seedValue } from './seedModel';
 
 /** 構成の段階キーの名前（今の枠組みで探し、なければ全部の枠組みから） */
 function stageLabel(key: string, project: Project | null): string {
@@ -37,6 +38,7 @@ export function describeSelection(sel: StationSelection, project: Project | null
     const p = project ? railOf(project)[sel.index] : undefined;
     return p ? `あらすじの段落（${p.stage ? stageLabel(p.stage, project) : '段階未定'}）` : 'あらすじの段落';
   }
+  if (sel.kind === 'seedField') return isSeedKey(sel.key) ? `問い「${fieldOf(sel.key).label}」` : '物語の種の問い';
   const t = sel.text.replace(/\s+/g, ' ');
   return `文：「${t.length > 24 ? `${t.slice(0, 24)}…` : t}」`;
 }
@@ -101,6 +103,14 @@ export function quickAsksFor(station: Station | null, sel: StationSelection, pro
       ...base,
     ];
   }
+  if (sel?.kind === 'seedField' && isSeedKey(sel.key)) {
+    const label = fieldOf(sel.key).label;
+    return [
+      { label: `「${label}」を強く`, text: `物語の種の「${label}」をもっと強くするには、どうすればいいですか。` },
+      { label: 'ありがちな所', text: `物語の種の「${label}」で、ありがちになりそうな所を教えてください。` },
+      ...base,
+    ];
+  }
   if (sel?.kind === 'paragraph') {
     return [
       { label: 'この段落の役目は？', text: 'あらすじで選んでいる段落は、全体の流れの中で役目を果たせていますか。' },
@@ -129,6 +139,9 @@ export function describeSituation(station: Station | null, sel: StationSelection
   if (sel?.kind === 'paragraph' && project) {
     const p = railOf(project)[sel.index];
     if (p) lines.push(`選んでいるあらすじの段落（${p.stage ? stageLabel(p.stage, project) : '段階未定'}）：\n${p.text.slice(0, 600) || '（空）'}`);
+  }
+  if (sel?.kind === 'seedField' && isSeedKey(sel.key)) {
+    lines.push(`選んでいる物語の種の問い：${fieldOf(sel.key).label}\n内容：${seedValue(project?.plot, sel.key).trim().slice(0, 400) || '（空）'}`);
   }
   return lines.join('\n');
 }
