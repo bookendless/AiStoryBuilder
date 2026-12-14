@@ -11,6 +11,7 @@ import {
   PlotStationWithSuspense as PlotStation,
   SynopsisStationWithSuspense as SynopsisStation,
   CastStationWithSuspense as CastStation,
+  SeedStationWithSuspense as SeedStation,
   SynopsisStepWithSuspense as SynopsisStep,
   ChapterStepWithSuspense as ChapterStep,
   DraftStepWithSuspense as DraftStep,
@@ -488,7 +489,7 @@ const AppContent: React.FC = () => {
       case 'character':
         return newUi ? <CastStation onNavigateToStep={setCurrentStep} /> : <CharacterStep onNavigateToStep={setCurrentStep} />;
       case 'plot1':
-        return <PlotStep1 onNavigateToStep={setCurrentStep} />;
+        return newUi ? <SeedStation onNavigateToStep={setCurrentStep} /> : <PlotStep1 onNavigateToStep={setCurrentStep} />;
       case 'plot2':
         return newUi ? <PlotStation onNavigateToStep={setCurrentStep} /> : <PlotStep2 onNavigateToStep={setCurrentStep} />;
       case 'synopsis':

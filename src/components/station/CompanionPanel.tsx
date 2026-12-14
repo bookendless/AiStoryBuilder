@@ -7,6 +7,8 @@ import { ChapterInspector } from './ChapterInspector';
 import { PlotStageInspector } from './PlotStageInspector';
 import { SynopsisParaInspector } from './SynopsisParaInspector';
 import { CharacterInspector } from './CharacterInspector';
+import { SeedFieldInspector } from './SeedFieldInspector';
+import { isSeedKey } from './seedModel';
 import { COMPANION_LABELS, describeSelection, useProjectPending } from './companionModel';
 import {
   CompanionMode,
@@ -192,6 +194,10 @@ export const SelectionInspector: React.FC<InspectorProps> = ({ station, onOpenCh
 
   if (sel?.kind === 'paragraph') {
     return <SynopsisParaInspector index={sel.index} onAskAi={onAskAi} />;
+  }
+
+  if (sel?.kind === 'seedField') {
+    return isSeedKey(sel.key) ? <SeedFieldInspector fieldKey={sel.key} onAskAi={onAskAi} /> : null;
   }
 
   if (sel?.kind === 'text') {

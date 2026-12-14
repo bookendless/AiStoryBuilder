@@ -28,6 +28,8 @@ export const PlotStationWithSuspense = withSuspense(LazyPlotStation, { stepName:
 // 新UIのあらすじの駅（段落レール）
 export const LazyCastStation = React.lazy(() => import('./station/CastBoard').then(m => ({ default: m.CastStation })));
 export const CastStationWithSuspense = withSuspense(LazyCastStation, { stepName: 'キャラクター' });
+export const LazySeedStation = React.lazy(() => import('./station/SeedBoard').then(m => ({ default: m.SeedStation })));
+export const SeedStationWithSuspense = withSuspense(LazySeedStation, { stepName: '物語の種' });
 export const LazySynopsisStation = React.lazy(() => import('./station/SynopsisRail').then(m => ({ default: m.SynopsisStation })));
 export const SynopsisStationWithSuspense = withSuspense(LazySynopsisStation, { stepName: 'あらすじ' });
 export const SynopsisStepWithSuspense = withSuspense(LazySynopsisStep, { stepName: 'あらすじ' });
