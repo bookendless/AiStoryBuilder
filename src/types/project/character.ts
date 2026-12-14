@@ -2,6 +2,9 @@
  * キャラクター関連の型定義
  */
 
+/** 新UIのキャスト表の列（物語上の役割の区分）。主人公／味方・導き手／対立／脇役 */
+export type CastGroup = 'lead' | 'ally' | 'opp' | 'side';
+
 /**
  * キャラクター情報
  */
@@ -20,6 +23,8 @@ export interface Character {
      * （プロンプトに載らない欄に書いても再発防止にならないため、意図的に載せている）。
      */
     notes?: string;
+    /** 新UIのキャスト表の列。未設定なら「役割」の文字から推定する */
+    castGroup?: CastGroup;
 }
 
 /**
