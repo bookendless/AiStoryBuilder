@@ -107,6 +107,8 @@ export interface Project {
         tension?: Partial<Record<'kishotenketsu' | 'three-act' | 'four-act' | 'heroes-journey' | 'beat-sheet' | 'mystery-suspense', number[]>>;
     };
     evaluations?: SavedEvaluation[];
+    /** 新UIの分析の駅（診断書）で「直した」と印を付けた所見（所見ID → 付けた日時 ISO）。AIの見立ての所見だけに使う */
+    reviewMarks?: Record<string, string>;
     synopsis: string;
     /** 新UIのあらすじの駅（段落レール）で、synopsis のどの段落が構成のどの段階かを覚えておく。本文は synopsis が正 */
     synopsisStages?: {

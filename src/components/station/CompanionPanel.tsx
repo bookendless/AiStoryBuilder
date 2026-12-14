@@ -9,6 +9,7 @@ import { SynopsisParaInspector } from './SynopsisParaInspector';
 import { CharacterInspector } from './CharacterInspector';
 import { SeedFieldInspector } from './SeedFieldInspector';
 import { isSeedKey } from './seedModel';
+import { FindingInspector, ReviewChapterInspector } from './ReviewInspector';
 import { COMPANION_LABELS, describeSelection, useProjectPending } from './companionModel';
 import {
   CompanionMode,
@@ -182,6 +183,14 @@ export const SelectionInspector: React.FC<InspectorProps> = ({ station, onOpenCh
         </button>
       </div>
     );
+  }
+
+  if (sel?.kind === 'finding') {
+    return <FindingInspector key={sel.id} id={sel.id} onAskAi={onAskAi} />;
+  }
+
+  if (sel?.kind === 'chapter' && station?.key === 'review') {
+    return <ReviewChapterInspector key={sel.id} chapterId={sel.id} onAskAi={onAskAi} />;
   }
 
   if (sel?.kind === 'chapter') {

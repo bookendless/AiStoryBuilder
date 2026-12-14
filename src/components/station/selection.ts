@@ -15,6 +15,8 @@ export type StationSelection =
   | { kind: 'paragraph'; index: number }
   /** 物語の種の問い（project.plot の欄の名前） */
   | { kind: 'seedField'; key: string }
+  /** 分析の駅の診断書の所見 */
+  | { kind: 'finding'; id: string }
   | { kind: 'text'; chapterId: string; text: string; start: number; end: number }
   | null;
 
@@ -47,6 +49,7 @@ export function sameSelection(a: StationSelection, b: StationSelection): boolean
   if (a.kind === 'stage' && b.kind === 'stage') return a.key === b.key;
   if (a.kind === 'paragraph' && b.kind === 'paragraph') return a.index === b.index;
   if (a.kind === 'seedField' && b.kind === 'seedField') return a.key === b.key;
+  if (a.kind === 'finding' && b.kind === 'finding') return a.id === b.id;
   if (a.kind === 'text' && b.kind === 'text') {
     return a.chapterId === b.chapterId && a.start === b.start && a.end === b.end && a.text === b.text;
   }
