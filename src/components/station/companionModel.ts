@@ -80,7 +80,11 @@ const QUICK: Partial<Record<Station['key'], { label: string; text: string }[]>> 
     { label: '描写の足りない所', text: 'いま開いている章で、描写が足りない所を教えてください。' },
   ],
   review: [{ label: '直す順番', text: '作品を直すなら、優先して手を付けるべき所を3つ教えてください。' }],
-  export: [{ label: '紹介文を200字で', text: '投稿サイト用の作品紹介文を200字程度で書いてください。' }],
+  export: [
+    { label: '紹介文の書き出し', text: '作品紹介文の最初の一文を、もっと引きのある形にする案をください。' },
+    { label: '話の切りどころ', text: '長い章を2話に分けて投稿するなら、どこで切るとよいか考えてください。' },
+    { label: 'サブタイトル', text: '各話のサブタイトルを、並べたときに流れが見える形に直す案をください。' },
+  ],
 };
 
 export function quickAsksFor(station: Station | null, sel: StationSelection, project: Project | null) {

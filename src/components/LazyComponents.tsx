@@ -32,6 +32,8 @@ export const LazySeedStation = React.lazy(() => import('./station/SeedBoard').th
 export const SeedStationWithSuspense = withSuspense(LazySeedStation, { stepName: '物語の種' });
 export const LazyReviewStation = React.lazy(() => import('./station/ReviewBoard').then(m => ({ default: m.ReviewStation })));
 export const ReviewStationWithSuspense = withSuspense(LazyReviewStation, { stepName: '分析' });
+export const LazyExportStation = React.lazy(() => import('./station/ExportBoard').then(m => ({ default: m.ExportStation })));
+export const ExportStationWithSuspense = withSuspense(LazyExportStation, { stepName: '書き出し' });
 export const LazySynopsisStation = React.lazy(() => import('./station/SynopsisRail').then(m => ({ default: m.SynopsisStation })));
 export const SynopsisStationWithSuspense = withSuspense(LazySynopsisStation, { stepName: 'あらすじ' });
 export const SynopsisStepWithSuspense = withSuspense(LazySynopsisStep, { stepName: 'あらすじ' });

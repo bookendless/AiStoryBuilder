@@ -13,6 +13,7 @@ import {
   CastStationWithSuspense as CastStation,
   SeedStationWithSuspense as SeedStation,
   ReviewStationWithSuspense as ReviewStation,
+  ExportStationWithSuspense as ExportStation,
   SynopsisStepWithSuspense as SynopsisStep,
   ChapterStepWithSuspense as ChapterStep,
   DraftStepWithSuspense as DraftStep,
@@ -509,7 +510,7 @@ const AppContent: React.FC = () => {
       case 'review':
         return newUi ? <ReviewStation onNavigateToStep={setCurrentStep} /> : <ReviewStep onNavigateToStep={setCurrentStep} />;
       case 'export':
-        return <ExportStep onNavigateToStep={setCurrentStep} />;
+        return newUi ? <ExportStation onNavigateToStep={setCurrentStep} /> : <ExportStep onNavigateToStep={setCurrentStep} />;
       default:
         return <HomePage onNavigateToStep={setCurrentStep} />;
     }

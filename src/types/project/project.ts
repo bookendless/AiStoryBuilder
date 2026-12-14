@@ -109,6 +109,17 @@ export interface Project {
     evaluations?: SavedEvaluation[];
     /** 新UIの分析の駅（診断書）で「直した」と印を付けた所見（所見ID → 付けた日時 ISO）。AIの見立ての所見だけに使う */
     reviewMarks?: Record<string, string>;
+    /** 新UIの書き出しの駅。整え方の好み・投稿済みの印・投稿の付属品・書き出した記録（紹介文は description が正） */
+    exportStation?: {
+        /** 行き先ごとの整え方（形は station/exportModel.ts の ExportPrefs） */
+        prefs?: Record<string, unknown>;
+        /** 投稿済みの話（話のキー → 投稿した日時 ISO）。話のキーは章ID、分けた話は `${章ID}#1` */
+        posted?: Record<string, string>;
+        catchCopy?: string;
+        tags?: string[];
+        /** 書き出した記録（新しい順、最大20件） */
+        history?: { at: string; what: string }[];
+    };
     synopsis: string;
     /** 新UIのあらすじの駅（段落レール）で、synopsis のどの段落が構成のどの段階かを覚えておく。本文は synopsis が正 */
     synopsisStages?: {
