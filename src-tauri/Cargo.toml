@@ -44,7 +44,10 @@ tauri-plugin-updater = "2.14.1"
 # サブスク枠の AI CLI を子プロセスとして起動する（cli_provider.rs）。tauri が既に依存している版を使う
 tokio = { version = "1", features = ["process", "io-util", "sync", "time", "macros", "rt"] }
 # Sign in with ChatGPT（chatgpt_plan.rs）。トークンは WebView に渡さず Rust 側だけで扱う
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+# 内蔵のルート証明書に加えて OS の証明書ストアも信頼する。セキュリティソフトや社内プロキシが
+# HTTPS を検査する環境では、OS 側にだけ登録された証明書で通信が中継されるため
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json"] }
+tauri-plugin-http = { version = "2.10.0", features = ["rustls-tls-native-roots"] }
 sha2 = "0.10"
 base64 = "0.22"
 rand = "0.9"
