@@ -48,6 +48,33 @@ jobs:
       - name: Android デバッグビルド
         run: npm run tauri:build:android -- --debug
 
+      - name: 署名スクリプトの確認（使い捨ての鍵）
+        # 本物の鍵を使わずに、リリースと同じ署名手順が通ることを確かめる
+        run: |
+          export ANDROID_STORE_PASSWORD=throwaway
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.keystore" -storepass "$ANDROID_STORE_PASSWORD" \
+            -alias test -keyalg RSA -keysize 2048 -validity 1 -dname CN=test
+          export ANDROID_KEYSTORE_BASE64="$(base64 -w0 "$RUNNER_TEMP/test.keystore")"
+          bash scripts/sign-android-apk.sh \
+            src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk "$RUNNER_TEMP/signed.apk"
+
+      - name: 登録済みの鍵で署名できるか確認
+        # 鍵やパスワードの登録間違いに、リリース時ではなくここで気づくため。
+        # 署名した APK は残さない。Secrets が渡らない場合（fork からの PR など）は飛ばす
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::notice::署名用の鍵が無いため飛ばしました"
+            exit 0
+          fi
+          bash scripts/sign-android-apk.sh \
+            src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk "$RUNNER_TEMP/signed-release-key.apk"
+          rm -f "$RUNNER_TEMP/signed-release-key.apk"
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
       - name: APK アーティファクト アップロード
         uses: actions/upload-artifact@v4
         with:
