@@ -6,6 +6,7 @@ import { localProvider } from './local';
 import { claudeCliProvider } from './claudeCli';
 import { chatgptPlanProvider } from './chatgptPlan';
 import { geminiCliProvider } from './geminiCli';
+export { resolveRetiredModel } from './retiredModels';
 import { isTauriEnvironment } from '../../utils/platformUtils';
 import { AIModel, AIProvider, AISettings } from '../../types/ai';
 

@@ -49,7 +49,10 @@ describe('getModelPrice', () => {
     expect(getModelPrice('gemini', 'gemini-4-carbon')).toEqual({ input: 4, output: 20 });
     expect(getModelPrice('gemini', 'gemini-4-neon')).toEqual({ input: 3, output: 15 });
     expect(getModelPrice('gemini', 'gemini-4-hydrogen')).toEqual({ input: 1.5, output: 7.5 });
-    expect(getModelPrice('gemini', 'gemini-3.8-flash')).toEqual({ input: 0.75, output: 3.75 });
+    expect(getModelPrice('gemini', 'gemini-3.8-flash')).toEqual({ input: 1.5, output: 7.5 });
+    expect(getModelPrice('gemini', 'gemini-helium')).toEqual({ input: 1.5, output: 7.5 });
+    expect(getModelPrice('claude', 'claude-opus-5-6')).toEqual({ input: 4, output: 20 });
+    expect(getModelPrice('claude', 'claude-sonnet-5-6')).toEqual({ input: 2, output: 10 });
     expect(getModelPrice('openai', 'gpt-6.2-astra')).toEqual({ input: 8, output: 40 });
     expect(getModelPrice('openai', 'gpt-6.2-sol')).toEqual({ input: 2, output: 10 });
     expect(getModelPrice('openai', 'gpt-6.1-terra')).toEqual({ input: 1, output: 5 });

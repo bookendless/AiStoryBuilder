@@ -49,6 +49,13 @@ it.each([['OpenAI', 'gpt-6.2-sol'], ['Google Gemini', 'gemini-3.8-flash'], ['xAI
   await mount(); fireEvent.click(screen.getByRole('button', { name: new RegExp(name) }));
   await waitFor(() => expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe(model));
 });
+it('groups previous-generation models separately and keeps them selectable', async () => {
+  await mount();
+  const group = screen.getByRole('group', { name: '旧世代のモデル' });
+  const ids = Array.from(group.querySelectorAll('option'), option => option.value);
+  expect(ids).toContain('claude-opus-5-5'); expect(ids).not.toContain('claude-opus-5-6');
+  expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('claude-opus-5-5');
+});
 it('clicking the active provider retains the saved model', async () => {
   state.model = 'claude-haiku-4-5-20251001'; await mount();
   fireEvent.click(screen.getByRole('button', { name: /Anthropic Claude/ }));

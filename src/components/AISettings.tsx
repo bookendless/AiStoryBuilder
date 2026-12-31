@@ -4,6 +4,7 @@ import { useAI } from '../contexts/useAI';
 import { useProject } from '../contexts/useProject';
 import { ragStore, reindexProject } from '../services/rag';
 import { AI_PROVIDERS, AVAILABLE_PROVIDERS, findModel, getMaxOutputTokens, getDefaultModelId, resolveMaxOutputTokens, providerRequiresApiKey } from '../services/providers';
+import type { AIModel } from '../types/ai';
 import { useToast } from './useToast';
 import { useModalNavigation } from '../hooks/useKeyboardNavigation';
 import { Modal } from './common/Modal';
@@ -286,6 +287,11 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
   };
 
   const selectedProvider = AI_PROVIDERS.find(p => p.id === formData.provider);
+  const renderModelOption = (model: AIModel) => (
+    <option key={model.id} value={model.id}>
+      {model.name} - {model.description}
+    </option>
+  );
   const selectedModel = findModel(formData.provider, formData.model);
 
   return (
@@ -475,11 +481,12 @@ export const AISettings: React.FC<AISettingsProps> = ({ isOpen, onClose }) => {
               {!selectedProvider.models.some(m => m.id === formData.model) && (
                 <option value={formData.model}>{formData.model}（保存済みのモデル）</option>
               )}
-              {selectedProvider.models.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name} - {model.description}
-                </option>
-              ))}
+              {selectedProvider.models.filter((model) => !model.legacy).map(renderModelOption)}
+              {selectedProvider.models.some((model) => model.legacy) && (
+                <optgroup label="旧世代のモデル">
+                  {selectedProvider.models.filter((model) => model.legacy).map(renderModelOption)}
+                </optgroup>
+              )}
             </select>
             {selectedModel && (
               <div className="mt-2 space-y-2">

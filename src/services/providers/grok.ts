@@ -1,7 +1,7 @@
 import { AIModel, AIProvider } from '../../types/ai';
 
 // xAI Grokモデル定義
-// 2026年9月27日時点の公式情報（https://docs.x.ai/developers/models）を反映
+// 2026年12月31日時点の公式情報（https://docs.grok.com/developers/pricing）を反映
 //
 // AIModel[] の注釈は、旧フィールド名 maxTokens の残存をコンパイルエラーにするため。
 //
@@ -31,6 +31,7 @@ const GROK_MODELS: AIModel[] = [
         capabilities: ['テキスト', 'ビジョン', '高度推論', 'ツール使用', '構造化出力'],
         recommendedUse: '高品質の執筆・分析、複雑なエージェントタスク',
         latencyClass: 'fast',
+        legacy: true,
     },
     // Grok 4.5 - 前世代フラッグシップ
     {
@@ -42,6 +43,7 @@ const GROK_MODELS: AIModel[] = [
         capabilities: ['テキスト', 'ビジョン', '高度推論', 'ツール使用', '構造化出力'],
         recommendedUse: '高品質の執筆・分析、複雑なエージェントタスク',
         latencyClass: 'fast',
+        legacy: true,
     },
     // Grok 4.3 - フラッグシップ（1Mコンテキスト）
     {
@@ -64,6 +66,7 @@ const GROK_MODELS: AIModel[] = [
         capabilities: ['テキスト', 'ビジョン', '高度推論', 'ツール使用', '構造化出力'],
         recommendedUse: '複雑なエージェントタスク、長編プロット構築、深い分析',
         latencyClass: 'fast',
+        legacy: true,
     },
     {
         id: 'grok-4.20-0309-non-reasoning',
@@ -74,6 +77,7 @@ const GROK_MODELS: AIModel[] = [
         capabilities: ['テキスト', 'ビジョン', 'ツール使用'],
         recommendedUse: 'リアルタイム応答、シンプルなクエリ、コスト最適化',
         latencyClass: 'fast',
+        legacy: true,
     },
 ];
 

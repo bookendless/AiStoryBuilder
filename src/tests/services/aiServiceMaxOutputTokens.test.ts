@@ -76,11 +76,11 @@ describe('aiService が送る出力上限', () => {
       data: { candidates: [{ content: { parts: [{ text: 'ok' }] } }] },
     } as Awaited<ReturnType<typeof httpService.post>>);
 
-    // 2,000,000 は gemini-2.5-pro のコンテキスト長
+    // 2,000,000 は出力上限（65,536）を大きく超える値
     await aiService.generateContent({
       prompt: 'テスト',
       type: 'draft',
-      settings: settingsFor('gemini', 'gemini-2.5-pro', 2000000),
+      settings: settingsFor('gemini', 'gemini-3.8-flash', 2000000),
     });
 
     const generationConfig = lastRequestBody().generationConfig as { maxOutputTokens: number };
@@ -93,15 +93,15 @@ describe('aiService が送る出力上限', () => {
       data: { choices: [{ message: { content: 'ok' } }] },
     } as Awaited<ReturnType<typeof httpService.post>>);
 
-    // o3 のコンテキスト長は 200,000、出力上限は 100,000
+    // gpt-6.2-sol のコンテキスト長は 1,050,000、出力上限は 128,000
     await aiService.generateContent({
       prompt: 'テスト',
       type: 'draft',
-      settings: settingsFor('openai', 'o3', 200000),
+      settings: settingsFor('openai', 'gpt-6.2-sol', 1050000),
     });
 
     const body = lastRequestBody();
-    expect(body.max_completion_tokens).toBe(100000);
+    expect(body.max_completion_tokens).toBe(128000);
     expect(body.max_tokens).toBeUndefined();
   });
 

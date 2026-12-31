@@ -18,7 +18,7 @@ describe('model request and completion compatibility', () => {
     ['openai', 'gpt-6-astra', false, 'max_completion_tokens'], ['openai', 'gpt-6-sol', false, 'max_completion_tokens'],
     ['openai', 'gpt-6-luna', false, 'max_completion_tokens'], ['openai', 'o1', false, 'max_completion_tokens'],
     ['openai', 'gpt-4o', true, 'max_tokens'], ['openai', 'gpt-6-sol-2026-09-27', false, 'max_completion_tokens'],
-    ['claude', 'claude-opus-5-5', false, 'max_tokens'], ['claude', 'claude-haiku-4-5-20251001', true, 'max_tokens'],
+    ['claude', 'claude-opus-5-5', false, 'max_tokens'], ['claude', 'claude-opus-5-6', false, 'max_tokens'], ['claude', 'claude-sonnet-5-6', false, 'max_tokens'], ['claude', 'claude-haiku-4-5-20251001', true, 'max_tokens'],
     ['grok', 'grok-4.7', true, 'max_tokens'], ['local', 'gpt-6-sol', true, 'max_tokens'],
   ])('%s/%s uses the correct budget and temperature in text, image and stream requests', async (provider, model, temperature, tokenKey) => {
     vi.mocked(httpService.post).mockResolvedValue({ status: 200, data: payload(provider) } as never);

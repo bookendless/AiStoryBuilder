@@ -9,6 +9,7 @@ import {
   providerRequiresApiKey,
   isSubscriptionProvider,
   providerAcceptsMediaInput,
+  resolveRetiredModel,
 } from '../../services/providers';
 import { AISettings } from '../../types/ai';
 
@@ -51,7 +52,7 @@ describe('モデル定義の健全性', () => {
 
 describe('getMaxOutputTokens', () => {
   it('登録済みモデルはモデル定義の値を返す', () => {
-    expect(getMaxOutputTokens('gemini', 'gemini-2.5-pro')).toBe(65536);
+    expect(getMaxOutputTokens('gemini', 'gemini-3.8-flash')).toBe(65536);
     expect(getMaxOutputTokens('claude', 'claude-opus-5')).toBe(128000);
     expect(getMaxOutputTokens('claude', 'claude-haiku-4-5-20251001')).toBe(64000);
     expect(getMaxOutputTokens('openai', 'gpt-4o')).toBe(16384);
@@ -59,9 +60,9 @@ describe('getMaxOutputTokens', () => {
   });
 
   it('コンテキスト長ではなく出力上限を返す', () => {
-    // gemini-2.5-pro は 2M コンテキスト。ここが 2000000 を返すと不具合が再発している
-    expect(findModel('gemini', 'gemini-2.5-pro')?.contextWindow).toBe(2000000);
-    expect(getMaxOutputTokens('gemini', 'gemini-2.5-pro')).not.toBe(2000000);
+    // gemini-3.8-flash は 1M コンテキスト。ここが 1048576 を返すと不具合が再発している
+    expect(findModel('gemini', 'gemini-3.8-flash')?.contextWindow).toBe(1048576);
+    expect(getMaxOutputTokens('gemini', 'gemini-3.8-flash')).not.toBe(1048576);
   });
 
   it('未登録のモデルIDは既定値にフォールバックする', () => {
@@ -97,7 +98,7 @@ describe('resolveMaxOutputTokens', () => {
 
   it('設定値が上限を超えたら上限で頭打ちにする', () => {
     expect(resolveMaxOutputTokens(settingsFor('claude', 'claude-opus-5', 1000000))).toBe(128000);
-    expect(resolveMaxOutputTokens(settingsFor('gemini', 'gemini-2.5-pro', 2000000))).toBe(65536);
+    expect(resolveMaxOutputTokens(settingsFor('gemini', 'gemini-3.8-flash', 2000000))).toBe(65536);
   });
 
   it('ローカルLLMは 8,192 で頭打ちになる（従来の送信時クランプと同値）', () => {
@@ -117,6 +118,42 @@ describe('resolveMaxOutputTokens', () => {
     expect(resolveMaxOutputTokens(settingsFor('claude', 'claude-opus-5', -1))).toBe(DEFAULT_MAX_OUTPUT_TOKENS);
     // フォールバック値もモデルの上限を超えない
     expect(resolveMaxOutputTokens(settingsFor('local', 'local-model', NaN))).toBe(8192);
+  });
+});
+
+describe('resolveRetiredModel', () => {
+  const now = Date.parse('2026-12-31T00:00:00Z');
+  it('終了済み・転送中のモデルは、一覧にある後継へ読み替える', () => {
+    for (const [provider, model, successor] of [
+      ['claude', 'claude-sonnet-4-5-20250929', 'claude-sonnet-5-6'],
+      ['openai', 'o3', 'gpt-6.2-sol'],
+      ['openai', 'o3-mini', 'gpt-5.6-sol'],
+      ['openai', 'o4-mini', 'gpt-5.6-terra'],
+      ['gemini', 'gemini-3.7-flash', 'gemini-3.8-flash'],
+      ['gemini', 'gemini-3.5-flash', 'gemini-3.6-flash'],
+      ['gemini', 'gemini-2.5-pro', 'gemini-3.8-flash'],
+      ['gemini', 'gemini-2.5-flash', 'gemini-3.5-flash-lite'],
+    ]) {
+      expect(resolveRetiredModel(provider, model, now)).toBe(successor);
+      expect(findModel(provider, successor)).toBeDefined();
+      expect(findModel(provider, model)).toBeUndefined();
+    }
+  });
+  it('終了予定のモデルは、終了日までは読み替えない', () => {
+    for (const [provider, model, date, successor] of [
+      ['claude', 'claude-opus-4-5-20251101', '2027-01-22', 'claude-opus-5-6'],
+      ['openai', 'gpt-4o', '2027-01-14', 'gpt-6-luna'],
+      ['openai', 'gpt-4o-mini', '2027-01-14', 'gpt-6-luna'],
+      ['openai', 'gpt-5.4-nano', '2027-04-01', 'gpt-6-luna'],
+    ]) {
+      expect(resolveRetiredModel(provider, model, Date.parse(date) - 1)).toBe(model);
+      expect(resolveRetiredModel(provider, model, Date.parse(date))).toBe(successor);
+      expect(findModel(provider, successor)).toBeDefined();
+    }
+  });
+  it('使えるモデルや、ほかのプロバイダーの同名モデルには触れない', () => {
+    expect(resolveRetiredModel('claude', 'claude-opus-5-5', now)).toBe('claude-opus-5-5');
+    expect(resolveRetiredModel('local', 'o3', now)).toBe('o3');
   });
 });
 
