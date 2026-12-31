@@ -4,11 +4,10 @@ import { Modal } from './common/Modal';
 import { useOverlayBackHandler } from '../contexts/useOverlayBackHandler';
 import { useToast } from './useToast';
 import { useAI } from '../contexts/useAI';
-import { providerAcceptsMediaInput, providerRequiresApiKey } from '../services/providers';
-import { aiService } from '../services/aiService';
-import { MEDIA_PROMPT_CAP } from '../services/prompts/media';
-import { parseStoryProposal, validateStoryProposal, StoryProposal } from '../utils/storyProposalParser';
+import { createStoryFromAudio, resolveAudioRoute, TranscriberId } from '../services/storyMediaService';
+import { StoryProposal } from '../utils/storyProposalParser';
 import { AILoadingIndicator } from './common/AILoadingIndicator';
+import { AudioRouteNotice } from './common/AudioRouteNotice';
 
 interface AudioToStoryModalProps {
   isOpen: boolean;
@@ -26,21 +25,13 @@ export const AudioToStoryModal: React.FC<AudioToStoryModalProps> = ({
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [customPrompt, setCustomPrompt] = useState('');
+  const [transcriber, setTranscriber] = useState<TranscriberId | ''>('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { settings } = useAI();
   const { showError, showSuccess } = useToast();
-
-  // ファイルをBase64に変換
-  const fileToBase64 = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = error => reject(error);
-    });
-  };
+  const canAnalyze = (resolveAudioRoute(settings).kind !== 'choose' || transcriber !== '');
 
   // ファイル選択処理
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -88,162 +79,21 @@ export const AudioToStoryModal: React.FC<AudioToStoryModalProps> = ({
       return;
     }
 
-    // 対応プロバイダーとモデルの確認
-    const isGeminiSupported = settings.provider === 'gemini' && settings.model.includes('gemini-3');
-    // OpenAIの場合は、GPT-5.1系だけでなく、音声入力に対応しているモデルを広くサポート
-    // 実際のモデル名は動的に確認するため、OpenAIプロバイダーの場合は試行を許可
-    const isOpenAISupported = settings.provider === 'openai';
-
-    if (!isGeminiSupported && !isOpenAISupported) {
-      showError('音声解析にはGemini 3系またはOpenAIのモデルが必要です。AI設定で対応モデルを選択してください。', 7000, {
-        title: '対応モデルエラー',
-        details: '音声解析機能はGemini 3系（gemini-3.1-pro-preview など）またはOpenAI（gpt-5.5、gpt-5.4、gpt-4o など）に対応しています。',
-      });
-      return;
-    }
-
     setIsAnalyzing(true);
     setAnalysisProgress('音声を分析中...');
 
     try {
-      if (!providerAcceptsMediaInput(settings.provider)) {
-        throw new Error('選択中のプロバイダー（サブスクリプション）は画像・音声の入力に対応していません。AI設定で APIキーのプロバイダーかローカルLLMを選んでください。');
-      }
-      // AI設定の確認（apiKeysから、またはapiKeyから取得）
-      const needsApiKey = providerRequiresApiKey(settings.provider);
-      const apiKeyForProvider = needsApiKey
-        ? (settings.apiKeys?.[settings.provider] || settings.apiKey)
-        : '';
-      if (!apiKeyForProvider && needsApiKey) {
-        throw new Error('AI設定でAPIキーを設定してください。');
-      }
+      const proposal = await createStoryFromAudio({
+        settings,
+        audioFile: selectedFile,
+        customPrompt,
+        transcriber: transcriber || undefined,
+        onProgress: setAnalysisProgress,
+      });
 
-      let transcriptionText = '';
-      let prompt = '';
-
-      // OpenAIの場合：Whisper APIで音声をテキストに変換
-      if (isOpenAISupported) {
-        if (!apiKeyForProvider) {
-          throw new Error('OpenAI APIキーが設定されていません');
-        }
-
-        setAnalysisProgress('音声をテキストに変換中...');
-
-        // Whisper APIで音声をテキストに変換
-        transcriptionText = await aiService.transcribeAudio(selectedFile, apiKeyForProvider);
-
-        if (!transcriptionText || transcriptionText.trim().length === 0) {
-          throw new Error('音声の文字起こしに失敗しました');
-        }
-
-        setAnalysisProgress('物語を生成中...');
-
-        // 変換されたテキストをプロンプトに含めてOpenAIモデルに送信
-        // audioToStory.analyzeプロンプトに文字起こしテキストを含める
-        prompt = aiService.buildPrompt('audioToStory', 'analyze', {
-          transcription: transcriptionText,
-          customPrompt: customPrompt.trim() ? `\n【ユーザーからの追加指示】\n${customPrompt}\n` : ''
-        });
-
-        // AIサービスにリクエスト（テキストのみ）
-        const response = await aiService.generateContent({
-          prompt,
-          settings,
-          type: 'audioToStory',
-          timeout: 180000, // 3分のタイムアウト
-          maxPromptLength: MEDIA_PROMPT_CAP,
-        });
-
-        if (response.error) {
-          // モデルが存在しない場合のエラーメッセージを改善
-          if (response.error.includes('does not exist') || response.error.includes('not have access')) {
-            throw new Error(`選択されたモデル「${settings.model}」にアクセスできません。\n\n【対処法】\n- AI設定で別のモデル（例：gpt-5.4、gpt-5.4-mini、gpt-4o）を選択してください\n- モデルが利用可能か、APIキーに適切な権限があるか確認してください`);
-          }
-          throw new Error(response.error);
-        }
-
-        if (!response.content) {
-          throw new Error('AIからの応答が空です');
-        }
-
-        // プロジェクト提案をパース
-        const proposal = parseStoryProposal(response.content);
-
-        if (!proposal) {
-          throw new Error('プロジェクト提案の解析に失敗しました');
-        }
-
-        // バリデーション
-        const validation = validateStoryProposal(proposal);
-        if (!validation.valid) {
-          throw new Error(`プロジェクト提案の検証に失敗しました: ${validation.errors.join(', ')}`);
-        }
-
-        showSuccess('物語プロジェクトの提案が生成されました！', 3000);
-        onProposalGenerated(proposal);
-        onClose();
-      }
-      // Gemini 3.0 Proの場合：既存の実装（音声を直接送信）
-      else if (isGeminiSupported) {
-        // 音声ファイルをBase64に変換
-        const audioBase64 = await fileToBase64(selectedFile);
-
-        // MIMEタイプを決定
-        let mimeType = 'audio/mpeg';
-        if (selectedFile.type) {
-          mimeType = selectedFile.type;
-        } else if (selectedFile.name.match(/\.wav$/i)) {
-          mimeType = 'audio/wav';
-        } else if (selectedFile.name.match(/\.m4a$/i)) {
-          mimeType = 'audio/mp4';
-        }
-
-        // data:形式のURLに変換
-        const base64Data = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
-        const audioDataUrl = `data:${mimeType};base64,${base64Data}`;
-
-        // プロンプトを構築
-        prompt = aiService.buildPrompt('audioToStory', 'analyze', {
-          customPrompt: customPrompt.trim() ? `\n【ユーザーからの追加指示】\n${customPrompt}\n` : ''
-        });
-
-        // AIサービスにリクエスト
-        const response = await aiService.generateContent({
-          prompt,
-          settings,
-          type: 'audioToStory',
-          audio: audioDataUrl,
-          timeout: 180000, // 3分のタイムアウト（音声解析は時間がかかる可能性がある）
-          maxPromptLength: MEDIA_PROMPT_CAP,
-        });
-
-        if (response.error) {
-          throw new Error(response.error);
-        }
-
-        if (!response.content) {
-          throw new Error('AIからの応答が空です');
-        }
-
-        setAnalysisProgress('物語を生成中...');
-
-        // プロジェクト提案をパース
-        const proposal = parseStoryProposal(response.content);
-
-        if (!proposal) {
-          throw new Error('プロジェクト提案の解析に失敗しました');
-        }
-
-        // バリデーション
-        const validation = validateStoryProposal(proposal);
-        if (!validation.valid) {
-          throw new Error(`プロジェクト提案の検証に失敗しました: ${validation.errors.join(', ')}`);
-        }
-
-        showSuccess('物語プロジェクトの提案が生成されました！', 3000);
-        onProposalGenerated(proposal);
-        onClose();
-      }
+      showSuccess('物語プロジェクトの提案が生成されました！', 3000);
+      onProposalGenerated(proposal);
+      onClose();
     } catch (error) {
       console.error('音声解析エラー:', error);
 
@@ -253,12 +103,12 @@ export const AudioToStoryModal: React.FC<AudioToStoryModalProps> = ({
       if (error instanceof Error) {
         errorMessage = error.message;
 
-        // Whisper API関連のエラー
-        if (error.message.includes('Whisper API')) {
+        // 文字起こしAPI関連のエラー
+        if (error.message.includes('文字起こしAPI')) {
           errorDetails = '音声の文字起こし中にエラーが発生しました。\n\n【考えられる原因】\n- APIキーが無効または期限切れ\n- 音声ファイルの形式が対応していない\n- ファイルサイズが大きすぎる（10MB以下推奨）\n- ネットワーク接続の問題\n\n【対処法】\n- AI設定でAPIキーを確認してください\n- 別の音声ファイルを試してください\n- ファイルサイズを確認してください';
         }
-        // GPT-5.1関連のエラー
-        else if (error.message.includes('OpenAI API') || error.message.includes('GPT')) {
+        // 物語生成のAPIエラー
+        else if (error.message.includes('API エラー')) {
           errorDetails = '物語生成中にエラーが発生しました。\n\n【考えられる原因】\n- APIキーが無効または期限切れ\n- レート制限に達している\n- ネットワーク接続の問題\n\n【対処法】\n- AI設定でAPIキーを確認してください\n- しばらく待ってから再試行してください';
         }
         // 文字起こし関連のエラー
@@ -294,6 +144,7 @@ export const AudioToStoryModal: React.FC<AudioToStoryModalProps> = ({
     if (!isOpen) {
       setSelectedFile(null);
       setCustomPrompt('');
+      setTranscriber('');
       setIsAnalyzing(false);
       setAnalysisProgress('');
       if (fileInputRef.current) {
@@ -323,11 +174,10 @@ export const AudioToStoryModal: React.FC<AudioToStoryModalProps> = ({
         <div className="bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded-lg p-4">
           <p className="text-sm text-purple-800 dark:text-purple-200 font-['Noto_Sans_JP']">
             音声ファイルをアップロードすると、AIが音声を分析して物語プロジェクトの提案を生成します。
-            <br />
-            <span className="text-xs mt-2 block">
-              ※ 音声解析にはGemini 3系またはOpenAI（GPT-5系など）のモデルが必要です。
-            </span>
           </p>
+          <div className="mt-2 text-purple-800 dark:text-purple-200 font-['Noto_Sans_JP']">
+            <AudioRouteNotice settings={settings} transcriber={transcriber} onTranscriberChange={setTranscriber} disabled={isAnalyzing} />
+          </div>
         </div>
 
         {/* 音声ファイルアップロードエリア */}
@@ -430,7 +280,7 @@ export const AudioToStoryModal: React.FC<AudioToStoryModalProps> = ({
             <button
               type="button"
               onClick={handleAnalyze}
-              disabled={isAnalyzing}
+              disabled={isAnalyzing || !canAnalyze}
               className="flex-1 px-4 py-3 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-lg hover:scale-105 transition-all duration-200 shadow-lg font-['Noto_Sans_JP'] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
             >
               {isAnalyzing ? (

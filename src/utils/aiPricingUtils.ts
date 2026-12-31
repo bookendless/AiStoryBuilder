@@ -25,7 +25,7 @@ export type AIProvider = 'openai' | 'claude' | 'gemini' | 'grok' | 'local';
 const PRICE_TABLE: Record<AIProvider, Array<{ match: (model: string) => boolean; price: ModelPrice }>> = {
   openai: [
     // gpt-6.2 / 6.1 系は公式のモデル個別ページの実額
-    { match: m => m.includes('gpt-6.2-astra'), price: { input: 8, output: 40 } },
+    { match: m => m.includes('gpt-6.3-astra') || m.includes('gpt-6.2-astra'), price: { input: 8, output: 40 } },
     { match: m => m.includes('gpt-6.2-sol') || m.includes('gpt-6.1-sol'), price: { input: 2, output: 10 } },
     { match: m => m.includes('gpt-6.1-terra'), price: { input: 1, output: 5 } },
     // gpt-6 系は公式ドキュメントの実額

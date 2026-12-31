@@ -44,7 +44,8 @@ export const isSubscriptionProvider = (providerId?: string): boolean =>
   AI_PROVIDERS.find((p) => p.id === providerId)?.subscription !== undefined;
 
 /**
- * 画像・音声の入力を受け付けるプロバイダーか。サブスク枠（CLI・ChatGPT プラン）は受け付けない。
+ * 画像の入力を受け付けるプロバイダーか。サブスク枠（CLI・ChatGPT プラン）は受け付けない。
+ * 音声の扱いは storyMediaService の resolveAudioRoute が決める。
  * ローカルLLMは画像対応モデル（LLaVA 等）なら受け付けるため true とし、使う側で個別に判断する。
  */
 export const providerAcceptsMediaInput = (providerId?: string): boolean =>

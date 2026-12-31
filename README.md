@@ -91,7 +91,7 @@ Windowsのデスクトップ環境に加え、Androidでも動作するクロス
 
 | プロバイダー | 推奨モデル | 特徴 |
 | --- | --- | --- |
-| **OpenAI** | **GPT-6.2 Astra / Sol（最新世代）**<br>**GPT-6.1 Sol / Terra / GPT-6 Astra / Sol / Luna**<br>**GPT-5.6 Sol / Terra / Luna / GPT-5.5 / 5.4 / 5.4 mini / 5.4 nano**<br>**o3 / o3-mini / o4-mini（推論特化・順次終了予定）** | 汎用性が高く、特に指示追従性能に優れています。<br>GPT-6.2/6.1/6/5.6/5.5/5.4は最大105万トークンのコンテキストと高度な推論・エージェント機能を備え、複雑な設定の整合性チェックや自動化ワークフローに最適です。 |
+| **OpenAI** | **GPT-6.3 Astra（最上位・音声対応） / GPT-6.2 Astra / Sol**<br>**GPT-6.1 Sol / Terra / GPT-6 Astra / Sol / Luna**<br>**GPT-5.6 Sol / Terra / Luna / GPT-5.5 / 5.4 / 5.4 mini / 5.4 nano**<br>**o3 / o3-mini / o4-mini（推論特化・順次終了予定）** | 汎用性が高く、特に指示追従性能に優れています。<br>GPT-6.3/6.2/6.1/6/5.6/5.5/5.4は最大105万トークンのコンテキストと高度な推論・エージェント機能を備え、複雑な設定の整合性チェックや自動化ワークフローに最適です。 |
 | **xAI (Grok)** | **Grok 4.7（最新・最高知能）**<br>**Grok 4.6 / 4.5**<br>**Grok 4.3（1Mコンテキスト）**<br>**Grok 4.20 Reasoning / Non-Reasoning** | 高速な推論が特徴。Grok 4.7は最高知能（500kコンテキスト）、Grok 4.3/4.20は最大100万トークンのコンテキストに対応。<br>長編プロット構築や深い分析に強力な威力を発揮します。 |
 | **Anthropic** | **Claude Fable 5.2（最上位）**<br>**Claude Opus 5.5 / Sonnet 5.5 / Haiku 5.5**<br>**Claude Fable 5.1 / Sonnet 5 / Haiku 4.5（1世代前）**<br>**Claude Fable 5 / Opus 5 / 4.8 / 4.7 / 4.6 / 4.5 / Sonnet 4.6 / 4.5（レガシー）** | 自然で文学的な日本語表現と、長文入力時の高い安定性を誇ります。<br>Fable 5.2・Opus 5.5・Sonnet 5.5・Haiku 5.5は最大100万トークンのコンテキストに対応し、複雑な推論と長期エージェント機能が最高水準で、繊細な感情描写に定評があります。 |
 | **Google** | **Gemini 3.8 Flash（既定・無料枠あり）**<br>**Gemini 4 Carbon / Neon / Hydrogen（2026年11月登場の最新世代）**<br>**Gemini 3.6 Flash / 3.5 Flash-Lite / 3.1 Flash-Lite**<br>**Gemini 3.1 Pro (Preview) / 3 Flash (Preview)**<br>**Gemini 3.7 Flash / 3.5 Flash（非推奨・転送）/ 2.5 Pro / Flash（転送）/ 2.5 Flash-Lite** | マルチモーダル（画像・音声・動画・PDF）処理能力が最強。最大200万トークンの長大なコンテキストに対応。<br>大量の資料読み込みや、メディアミックス的な創作活動に適しています。 |
@@ -109,7 +109,7 @@ APIキーの代わりに、契約中のサブスクリプションの利用枠�
 | **Gemini（サブスクリプション）** | Google AI Pro / Ultra などのプラン<br>ログイン済みの Antigravity CLI（`agy`） | アプリがインストール済みの Antigravity CLI をヘッドレスで呼び出します。アプリは Google の認証情報に触れません。 |
 
 - 生成した分は各プランの利用上限に計上されます（アプリ内のコスト表示は0円）。先回り生成など自動で動く機能も利用枠を使います。
-- 画像・音声の入力と Temperature の指定には対応していません。利用枠を無駄にしないよう、失敗時の自動再試行もしません。
+- 画像の入力と Temperature の指定には対応していません。音声は、別に設定した APIキー（OpenAI・Gemini・Grok のいずれか）で文字起こしすれば「音声から物語」に使えます。利用枠を無駄にしないよう、失敗時の自動再試行もしません。
 - Gemini（サブスクリプション）は Antigravity 追加利用規約の範囲（改変しない CLI のヘッドレス実行）で使います。ログイン情報の流用や利用枠の共有は規約で禁止されています。
 - 詳しい使い方と、ログイン情報の保存場所は [ユーザーガイド](USER_GUIDE.md#サブスクリプションで使うapiキー不要) を参照してください。
 
