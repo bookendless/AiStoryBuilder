@@ -66,8 +66,11 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: ${{ github.ref_name }}
           releaseBody: |
-            Android 版の APK に署名を付け、スマートフォンへインストールできるようにしました。
-            Windows 版の内容は 2.4.1（APIキーで AI に接続できない不具合の修正）と同じです。
+            - 「音声から」「画像と音声から」の物語生成を、どの AI でも使えるようにしました。音声を直接聴けない AI では、文字起こしをしてから物語を作ります。Claude・サブスクリプション・ローカルLLM では、文字起こし用に OpenAI・Gemini・Grok いずれかの APIキーが必要です。
+            - サブスクリプションでは「画像と音声から」は使えません。
+            - 新しいモデル（Claude Opus 5.6 / Sonnet 5.6、Gemini Helium、GPT-6.3 Astra）を追加しました。
+            - 提供が終了したモデルを一覧から外しました。選んでいた場合は、後継のモデルへ自動で切り替わります。
+            - Android 版のアイコンを変更しました。
 
             Windows 版インストーラーと Android 版 APK です。
 
