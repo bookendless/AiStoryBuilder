@@ -25,6 +25,7 @@ import {
   resolveCast,
 } from './chapterBoardModel';
 import { updateBoardTemp } from './chapterBoardStore';
+import { noteRaw, useReadFailure } from './aiReadLog';
 
 const toPlan = (c: ParsedChapter, stage: string): BoardPlanChapter => ({
   title: c.title,
@@ -69,6 +70,7 @@ export function useChapterBoardAI() {
   const { startTask, completeTask, isKeyActive } = useGeneration();
   const { proposeResult } = usePendingResult();
   const { showError } = useToast();
+  const readFailed = useReadFailure('章立て');
 
   const call = useCallback(async (prompt: string, signal: AbortSignal) => {
     const res = await aiService.generateContent({
@@ -81,7 +83,9 @@ export function useChapterBoardAI() {
       purpose: 'plan',
     });
     if (res.error) throw new Error(res.error);
-    return res.content ?? '';
+    const out = res.content ?? '';
+    noteRaw(out);
+    return out;
   }, [settings, currentProject?.id]);
 
   const guard = useCallback(() => {
@@ -106,7 +110,7 @@ export function useChapterBoardAI() {
       if (signal.aborted) return;
       const parsed = parseChapterList(content).slice(0, n);
       if (!parsed.length) {
-        showError('AIの返事から章を読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事から章を読み取れませんでした。もう一度試してください。');
         return;
       }
       updateBoardTemp(project.id, prev => ({ ...prev, ghosts: { ...prev.ghosts, [stage.key]: parsed.map(c => toPlan(c, stage.key)) } }));
@@ -115,7 +119,7 @@ export function useChapterBoardAI() {
     } finally {
       completeTask(id);
     }
-  }, [guard, currentProject, startTask, completeTask, call, showError]);
+  }, [guard, currentProject, startTask, completeTask, call, showError, readFailed]);
 
   /** 章立て全体の案。受け取り箱に届き、絵コンテの上で比べてから取り込む */
   const proposePlan = useCallback(async () => {
@@ -128,7 +132,7 @@ export function useChapterBoardAI() {
       if (signal.aborted) return;
       const parsed = parseChapterList(content);
       if (!parsed.length) {
-        showError('AIの返事から章立てを読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事から章立てを読み取れませんでした。もう一度試してください。');
         return;
       }
       const named = extractStagesFromPlan(content, parsed.length, stages);
@@ -155,7 +159,7 @@ export function useChapterBoardAI() {
     } finally {
       completeTask(id);
     }
-  }, [guard, currentProject, startTask, completeTask, call, showError, proposeResult, updateProject]);
+  }, [guard, currentProject, startTask, completeTask, call, showError, proposeResult, updateProject, readFailed]);
 
   return {
     proposeForStage,

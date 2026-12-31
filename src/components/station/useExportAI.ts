@@ -11,6 +11,7 @@ import { aiService } from '../../services/aiService';
 import { PLOT_PROMPT_CAP } from '../../services/prompts/plot';
 import { buildCatchPrompt, buildIntroPrompt, buildTagsPrompt, parseTags, parseTakes } from './exportModel';
 import { updateExportTemp } from './exportStore';
+import { noteRaw, useReadFailure } from './aiReadLog';
 
 export const exportTaskKey = (pid: string, key: string) => `${pid}:export:${key}`;
 export type ExportAiKey = 'intro' | 'catch' | 'tags';
@@ -22,6 +23,7 @@ export function useExportAI() {
   const { settings, isConfigured } = useAI();
   const { startTask, completeTask, isKeyActive } = useGeneration();
   const { showError } = useToast();
+  const readFailed = useReadFailure('書き出し');
   const pid = currentProject?.id ?? '';
 
   const call = useCallback(async (prompt: string, signal: AbortSignal) => {
@@ -35,7 +37,9 @@ export function useExportAI() {
       purpose: 'plan',
     });
     if (res.error) throw new Error(res.error);
-    return res.content ?? '';
+    const out = res.content ?? '';
+    noteRaw(out);
+    return out;
   }, [settings, currentProject?.id]);
 
   const run = useCallback(async (key: ExportAiKey, label: string, body: (signal: AbortSignal) => Promise<void>) => {
@@ -63,10 +67,10 @@ export function useExportAI() {
     return run('intro', '紹介文の案を考えています', async signal => {
       const list = parseTakes(await call(buildIntroPrompt(project, max), signal));
       if (signal.aborted) return;
-      if (!list) { showError(READ_ERROR); return; }
+      if (!list) { readFailed(READ_ERROR); return; }
       updateExportTemp(project.id, prev => ({ ...prev, intro: list }));
     });
-  }, [currentProject, run, call, showError]);
+  }, [currentProject, run, call, readFailed]);
 
   /** キャッチコピーを3案 */
   const catchCopy = useCallback(() => {
@@ -75,10 +79,10 @@ export function useExportAI() {
     return run('catch', 'キャッチコピーの案を考えています', async signal => {
       const list = parseTakes(await call(buildCatchPrompt(project), signal));
       if (signal.aborted) return;
-      if (!list) { showError(READ_ERROR); return; }
+      if (!list) { readFailed(READ_ERROR); return; }
       updateExportTemp(project.id, prev => ({ ...prev, catchCopy: list }));
     });
-  }, [currentProject, run, call, showError]);
+  }, [currentProject, run, call, readFailed]);
 
   /** タグの候補 */
   const tags = useCallback(() => {
@@ -88,10 +92,10 @@ export function useExportAI() {
     return run('tags', 'タグの候補を考えています', async signal => {
       const list = parseTags(await call(buildTagsPrompt(project, current), signal), current);
       if (signal.aborted) return;
-      if (!list) { showError(READ_ERROR); return; }
+      if (!list) { readFailed(READ_ERROR); return; }
       updateExportTemp(project.id, prev => ({ ...prev, tags: list.map(tag => ({ tag, on: false })) }));
     });
-  }, [currentProject, run, call, showError]);
+  }, [currentProject, run, call, readFailed]);
 
   const busy = (key: ExportAiKey) => !!pid && isKeyActive(exportTaskKey(pid, key));
 

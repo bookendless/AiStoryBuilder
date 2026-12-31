@@ -34,6 +34,7 @@ import {
   splitSentences,
 } from './synopsisRailModel';
 import { newKey, paraKey, updateSynopsisRailTemp } from './synopsisRailStore';
+import { noteRaw, useReadFailure } from './aiReadLog';
 
 export const paraTaskKey = (pid: string, key: string) => `${pid}:synopsis2:${key}`;
 export const wholeTaskKey = (pid: string) => `${pid}:synopsis2:whole`;
@@ -55,6 +56,7 @@ export function useSynopsisRailAI(target: number) {
   const { startTask, completeTask, isKeyActive } = useGeneration();
   const { proposeResult } = usePendingResult();
   const { showError, showSuccess } = useToast();
+  const readFailed = useReadFailure('あらすじ');
 
   const call = useCallback(async (prompt: string, signal: AbortSignal) => {
     const res = await aiService.generateContent({
@@ -67,7 +69,9 @@ export function useSynopsisRailAI(target: number) {
       purpose: 'plan',
     });
     if (res.error) throw new Error(res.error);
-    return res.content ?? '';
+    const out = res.content ?? '';
+    noteRaw(out);
+    return out;
   }, [settings, currentProject?.id]);
 
   const guard = useCallback(() => {
@@ -91,7 +95,7 @@ export function useSynopsisRailAI(target: number) {
       if (signal.aborted) return;
       const text = parseStageText(content);
       if (!text) {
-        showError('AIの返事を読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事を読み取れませんでした。もう一度試してください。');
         return;
       }
       updateSynopsisRailTemp(project.id, prev => ({ ...prev, props: { ...prev.props, [key]: { text, note: PARA_NOTE[mode] } } }));
@@ -100,7 +104,7 @@ export function useSynopsisRailAI(target: number) {
     } finally {
       completeTask(id);
     }
-  }, [guard, currentProject, startTask, completeTask, call, showError, target]);
+  }, [guard, currentProject, startTask, completeTask, call, showError, target, readFailed]);
 
   /** あらすじ全体の案。受け取り箱に届き、レールの上で段階ごとに比べる */
   const proposeWhole = useCallback(async (mode: WholeMode) => {
@@ -114,7 +118,7 @@ export function useSynopsisRailAI(target: number) {
       if (signal.aborted) return;
       const fields = readStageFields(content, stages);
       if (!Object.keys(fields).length) {
-        showError('AIの返事からあらすじを読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事からあらすじを読み取れませんでした。もう一度試してください。');
         return;
       }
       proposeResult({
@@ -134,7 +138,7 @@ export function useSynopsisRailAI(target: number) {
     } finally {
       completeTask(id);
     }
-  }, [guard, currentProject, startTask, completeTask, call, showError, proposeResult, updateProject, target]);
+  }, [guard, currentProject, startTask, completeTask, call, showError, proposeResult, updateProject, target, readFailed]);
 
   /** AIで段階に振り分け直す。文章は変えない。段落が段階より少なければ文の単位で振り分ける */
   const reassign = useCallback(async () => {
@@ -151,7 +155,7 @@ export function useSynopsisRailAI(target: number) {
       if (signal.aborted) return;
       const keys = parseAssign(content, units.length, stages);
       if (!keys) {
-        showError('AIの返事を読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事を読み取れませんでした。もう一度試してください。');
         return;
       }
       const next: RailPara[] = railFromAssign(units, keys, bySentence);
@@ -166,7 +170,7 @@ export function useSynopsisRailAI(target: number) {
     } finally {
       completeTask(id);
     }
-  }, [guard, currentProject, startTask, completeTask, call, showError, showSuccess, updateProject]);
+  }, [guard, currentProject, startTask, completeTask, call, showError, showSuccess, updateProject, readFailed]);
 
   /** 伏線の候補を拾う */
   const pickForeshadow = useCallback(async () => {
@@ -179,7 +183,7 @@ export function useSynopsisRailAI(target: number) {
       if (signal.aborted) return;
       const list = parseForeshadow(content, project.synopsis);
       if (!list) {
-        showError('AIの返事を読み取れませんでした。もう一度試してください。');
+        readFailed('AIの返事を読み取れませんでした。もう一度試してください。');
         return;
       }
       updateSynopsisRailTemp(project.id, prev => ({ ...prev, fs: list }));
@@ -189,7 +193,7 @@ export function useSynopsisRailAI(target: number) {
     } finally {
       completeTask(id);
     }
-  }, [guard, currentProject, startTask, completeTask, call, showError, showSuccess]);
+  }, [guard, currentProject, startTask, completeTask, call, showError, showSuccess, readFailed]);
 
   const pid = currentProject?.id ?? '';
   return {

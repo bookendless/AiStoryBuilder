@@ -42,6 +42,7 @@ import { DraftAssistantPanel } from './tools/DraftAssistantPanel';
 import { CharacterPossessionChat } from './tools/CharacterPossessionChat';
 import { CharacterDiary } from './tools/CharacterDiary';
 import { useNewUi } from '../constants/newUi';
+import { ReadFailureBox } from './station/ReadFailureBox';
 import { StationToolsPanel } from './station/StationToolsPanel';
 import { OPEN_TOOL_EVENT, OPEN_NARRATIVE_EVENT, OpenToolDetail, ToolId, isDockable, canDock, requestOpenShelf } from './station/stationModel';
 import { NudgeAction, visibleNudges, loadDismissed } from './station/nudges';
@@ -612,6 +613,7 @@ export const ToolsSidebar: React.FC<ToolsSidebarProps> = ({ className = '', isCo
                           else onStepChange?.(action.step);
                         }}
                       />
+                      <ReadFailureBox />
                     </>
                   )}
                   {companionMode === 'sel' && (

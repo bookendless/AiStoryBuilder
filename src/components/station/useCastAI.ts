@@ -29,6 +29,7 @@ import { updateCastTemp } from './castStore';
 import { extractCharactersFromContent } from '../../utils/characterParser';
 import { CHARACTER_GENERATION } from '../../constants/character';
 import { guessGroup } from './castModel';
+import { noteRaw, useReadFailure } from './aiReadLog';
 
 export const castTaskKey = (pid: string, key: string) => `${pid}:cast:${key}`;
 export const fieldTask = (charId: string, field: CastField) => `field:${charId}:${field}`;
@@ -38,6 +39,7 @@ export function useCastAI() {
   const { settings, isConfigured } = useAI();
   const { startTask, completeTask, isKeyActive } = useGeneration();
   const { showError, showSuccess } = useToast();
+  const readFailed = useReadFailure('キャラクター');
   const pid = currentProject?.id ?? '';
 
   /** 画像を送れるAIか（ローカルAIとサブスク枠は画像を受け付けない） */
@@ -55,7 +57,9 @@ export function useCastAI() {
       purpose: 'setting',
     });
     if (res.error) throw new Error(res.error);
-    return res.content ?? '';
+    const out = res.content ?? '';
+    noteRaw(out);
+    return out;
   }, [settings, currentProject?.id]);
 
   const guard = useCallback(() => {
@@ -88,10 +92,10 @@ export function useCastAI() {
     return run(key, '人物の候補を考えています', async signal => {
       const list = parseCandidates(await call(buildCandidatePrompt(project, want), signal));
       if (signal.aborted) return;
-      if (!list) { showError('AIの返事から人物を読み取れませんでした。もう一度試してください。'); return; }
+      if (!list) { readFailed('AIの返事から人物を読み取れませんでした。もう一度試してください。'); return; }
       updateCastTemp(project.id, prev => ({ ...prev, cands: { ...prev.cands, [key]: list } }));
     });
-  }, [currentProject, run, call, showError]);
+  }, [currentProject, run, call, readFailed]);
 
   /**
    * 1人の欄の案。image が true なら画像を添えて外見を読み取る（画像を送れるAIのときだけ）
@@ -109,7 +113,7 @@ export function useCastAI() {
     return run(key, withImage ? '画像から外見を読み取っています' : `${c.name || '人物'}の設定を考えています`, async signal => {
       const got = parseFields(await call(buildFieldsPrompt(project, c, fields, withImage), signal, withImage ? c.image : undefined), fields);
       if (signal.aborted) return;
-      if (!got) { showError('AIの返事を読み取れませんでした。もう一度試してください。'); return; }
+      if (!got) { readFailed('AIの返事を読み取れませんでした。もう一度試してください。'); return; }
       const note = withImage ? '画像から' : 'AIの案';
       updateCastTemp(project.id, prev => {
         const mine = { ...(prev.fields[charId] ?? {}) };
@@ -117,7 +121,7 @@ export function useCastAI() {
         return { ...prev, fields: { ...prev.fields, [charId]: mine } };
       });
     });
-  }, [currentProject, canSendImage, run, call, showError]);
+  }, [currentProject, canSendImage, run, call, showError, readFailed]);
 
   /** 声の聞き比べ（全員ぶんを1回で） */
   const compareVoices = useCallback((question: string) => {
@@ -126,10 +130,10 @@ export function useCastAI() {
     return run('voice', '声の聞き比べをしています', async signal => {
       const answers = parseVoice(await call(buildVoicePrompt(project, question.trim()), signal), project.characters);
       if (signal.aborted) return;
-      if (!answers) { showError('AIの返事を読み取れませんでした。もう一度試してください。'); return; }
+      if (!answers) { readFailed('AIの返事を読み取れませんでした。もう一度試してください。'); return; }
       updateCastTemp(project.id, prev => ({ ...prev, voice: { question: question.trim(), answers } }));
     });
-  }, [currentProject, run, call, showError]);
+  }, [currentProject, run, call, readFailed]);
 
   /** 関係のない人について、関係の案 */
   const proposeRels = useCallback(() => {
@@ -144,10 +148,10 @@ export function useCastAI() {
     return run('rels', '関係の案を考えています', async signal => {
       const list = parseRelProposals(await call(buildRelPrompt(project, lonely), signal), project.characters);
       if (signal.aborted) return;
-      if (!list) { showError('AIの返事から関係を読み取れませんでした。もう一度試してください。'); return; }
+      if (!list) { readFailed('AIの返事から関係を読み取れませんでした。もう一度試してください。'); return; }
       updateCastTemp(project.id, prev => ({ ...prev, rels: list }));
     });
-  }, [currentProject, run, call, showError, showSuccess]);
+  }, [currentProject, run, call, showSuccess, readFailed]);
 
   /**
    * 作品の情報から、主人公を含めた主要な人物をまとめて作る（旧画面の「自動生成（一括作成）」と同じ頼み方）。
@@ -185,12 +189,12 @@ export function useCastAI() {
           background: c.background ?? '', speechStyle: c.speechStyle ?? '', reason: '', group: guessGroup(c.role),
         }));
       if (!list.length) {
-        showError(parsed.characters.length ? '作った人物は、もういる人と名前が同じでした。' : 'AIの返事から人物を読み取れませんでした。もう一度試してください。');
+        if (parsed.characters.length) showError('作った人物は、もういる人と名前が同じでした。'); else readFailed('AIの返事から人物を読み取れませんでした。もう一度試してください。');
         return;
       }
       updateCastTemp(project.id, prev => ({ ...prev, cands: { ...prev.cands, bulk: list } }));
     });
-  }, [currentProject, run, call, settings.provider, showError]);
+  }, [currentProject, run, call, settings.provider, showError, readFailed]);
 
   const busy = (key: string) => !!pid && isKeyActive(castTaskKey(pid, key));
 
