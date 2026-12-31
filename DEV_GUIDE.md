@@ -114,7 +114,7 @@ npm run tauri:build:android -- --debug
 - デバッグAPK: `src-tauri/gen/android/app/build/outputs/apk/universal/debug/`
 
 ※ 初回は `npm run tauri:android:init` で Android プロジェクトを生成してください。
-※ 署名付きリリースには `src-tauri/gen/android/keystore.properties` の設定が必要です（未設定だと未署名APKになります）。
+※ 手元のビルドは未署名APKになります。タグから作る公開版は、GitHub の Secrets（`ANDROID_KEYSTORE_BASE64` と `ANDROID_STORE_PASSWORD`）の鍵で `scripts/sign-android-apk.sh` が署名します。
 ※ Windowsでシンボリックリンクが使えない環境では `npm run tauri:build:android:windows` を使用してください。
 
 前提環境・トラブルシューティングを含む詳細は [docs/TAURI_ANDROID_BUILD_STATUS.md](docs/TAURI_ANDROID_BUILD_STATUS.md) を参照。
