@@ -30,7 +30,8 @@ const call = (i = 0) => {
 describe('音声の扱い方', () => {
   it.each([
     ['gemini', 'gemini-4-neon', { kind: 'direct' }],
-    ['gemini', 'gemini-2.5-pro', { kind: 'direct' }],
+    ['gemini', 'gemini-helium', { kind: 'direct' }],
+    ['gemini', 'gemini-3.8-flash', { kind: 'direct' }],
     ['openai', 'gpt-6.3-astra', { kind: 'direct' }],
     ['openai', 'gpt-6.2-sol', { kind: 'transcribe', transcriber: 'openai' }],
     ['grok', 'grok-4.7', { kind: 'transcribe', transcriber: 'grok' }],

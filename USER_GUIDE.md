@@ -76,16 +76,16 @@ AI機能を使用するには、まずAIプロバイダーの設定が必要で�
 ### 対応プロバイダー
 
 1. **Anthropic Claude**
-   - **Claude Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5**: 自然で文学的な日本語表現が得意。Fable 5.2は最上位モデル、Opus 5.5は日常の執筆から複雑な構成まで幅広く使える主力、Sonnet 5.5は速度と知性のバランスが最良、Haiku 5.5は高速・低価格。いずれも入力コンテキストは最大100万トークンです。（Fable 5.1 / Sonnet 5 / Haiku 4.5 と、Fable 5 / Opus 5 / 4.8 / 4.7 / 4.6 / 4.5 / Sonnet 4.6 / 4.5 も選択可能）
+   - **Claude Opus 5.6 / Sonnet 5.6 / Fable 5.2 / Haiku 5.5**: 自然で文学的な日本語表現が得意。Opus 5.6は日常の執筆から複雑な構成まで幅広く使える主力、Sonnet 5.6は速度と知性のバランスが最良、Fable 5.2は最上位モデル、Haiku 5.5は高速・低価格。いずれも入力コンテキストは最大100万トークンです。（Opus 5.5 / Sonnet 5.5 などの旧世代も選択可能。Opus 4.5 は2027年1月22日に提供終了予定）
 
 2. **OpenAI**
-   - **GPT-6.2（Astra・Sol）/ 6.1（Sol・Terra）/ 6（Astra・Sol・Luna）/ 5.6（Sol・Terra・Luna）/ 5.5 / 5.4（mini・nano）/ o3・o4-mini**: 高度な推論能力とマルチモーダル対応。論理チェックや画像分析に。GPT-6.2/6.1/6/5.6/5.5/5.4は最大105万トークンに対応します。GPT-6 Astraは組織の管理者による有効化が必要な場合があります。（o3・o3-mini・o4-miniのスナップショットは2026年後半に順次提供終了予定）
+   - **GPT-6.3 Astra / 6.2 Sol / 6.1 Terra / 6 Luna**: 高度な推論能力とマルチモーダル対応。論理チェックや画像分析に。GPT-6.3 Astraは音声も直接聴けます。いずれも最大105万トークンに対応します。（GPT-6.2 Astra・6・5.6・5.5・5.4 などの旧世代も選択可能。GPT-4o は2027年1月14日、GPT-5.4 nano は2027年4月1日に提供終了予定。o3・o3-mini・o4-mini は提供終了）
 
 3. **xAI Grok**
    - **Grok 4.7 / 4.6 / 4.5 / 4.3 / Grok 4.20（Reasoning・Non-Reasoning）**: Grok 4.7はxAI最高知能の最新モデル（最大50万トークン）。Grok 4.3/4.20は長文（最大100万トークン）に強く、長編の文脈維持に最適です。
 
 4. **Google Gemini**
-   - **Gemini 3.8 Flash / Gemini 4（Carbon・Neon・Hydrogen）/ 3.1 Pro / 3 Flash**: 超長文コンテキストとマルチモーダル処理に強み。無料枠のある3.8 Flashが既定。より高い品質が必要なら Gemini 4 を選べます（Carbon・Neon は課金設定が必要、Hydrogen は無料枠あり）。3.7 Flash・3.5 Flash は非推奨で、Google 側で新しいモデルに転送されます。2.5 Pro / Flash も2026年12月1日から転送されています。
+   - **Gemini 3.8 Flash / Helium / 4 Carbon / 4 Neon / 3.5 Flash-Lite**: 超長文コンテキストとマルチモーダル処理に強み。無料枠のある3.8 Flashが既定。最新の Helium にも無料枠があります。より高い品質が必要なら 4 Carbon・4 Neon を選べます（課金設定が必要）。3.7 Flash・3.5 Flash・2.5 Pro・2.5 Flash は Google 側で別モデルへ転送されているため、一覧から外しました。
 
 5. **ローカルLLM (Ollama / LM Studio)**
    - **完全オフライン**で動作可能。プライバシーを最優先する場合に選択してください。
@@ -159,9 +159,9 @@ Claude、ChatGPT、または Google AI（Antigravity）のサブスクリプシ�
 
 ### 既定モデルと出力予算
 
-保存済みのプロバイダー・モデルを優先し、更新時に既存モデルを自動置換しません。未設定で環境変数を使う場合は OpenAI → Claude → Gemini → Grok → ローカルLLM の順で選びます。OpenAI の起動時既定は GPT-5.4 mini、Claude は Haiku 4.5、Gemini は Gemini 3.8 Flash、Grok は Grok 4.7 です。環境変数がない場合は OpenAI を選択した未設定状態で起動します。
+保存済みのプロバイダー・モデルを優先し、使えるモデルを自動で置き換えることはありません。提供が終了した（または提供元が別モデルへ転送している）モデルを選んでいた場合だけ、起動時に公式の後継モデルへ切り替えます。未設定で環境変数を使う場合は OpenAI → Claude → Gemini → Grok → ローカルLLM の順で選びます。OpenAI の起動時既定は GPT-5.4 mini、Claude は Haiku 4.5、Gemini は Gemini 3.8 Flash、Grok は Grok 4.7 です。環境変数がない場合は OpenAI を選択した未設定状態で起動します。
 
-設定画面で別のプロバイダーへ切り替えると、OpenAI は GPT-6.2 Sol、Claude は Opus 5.5、Gemini は Gemini 3.8 Flash、Grok は Grok 4.7 を選びます。現在のプロバイダーを再クリックしても、選択中のモデルは変わりません。Gemini 3.8 Flash は Gemini 内の既定モデルです。
+設定画面で別のプロバイダーへ切り替えると、OpenAI は GPT-6.2 Sol、Claude は Opus 5.6、Gemini は Gemini 3.8 Flash、Grok は Grok 4.7 を選びます。現在のプロバイダーを再クリックしても、選択中のモデルは変わりません。Gemini 3.8 Flash は Gemini 内の既定モデルです。
 
 「最大トークン数」は1回の生成の出力予算で、入力コンテキスト長とは別です。思考を使うモデルでは、本文と内部の思考がこの予算を共有するため、本文の文字数を保証しません。設定値はアプリのモデル定義の出力上限に合わせて切り詰めます。未登録モデルの出力上限は8,192、登録済みOpenAIモデルの日付付きスナップショットは基本モデルと同じ上限で扱います。サーバー側の制限はさらに小さい場合があります。
 

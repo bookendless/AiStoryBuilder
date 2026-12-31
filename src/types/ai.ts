@@ -40,6 +40,8 @@ export interface AIModel {
   capabilities?: string[];
   recommendedUse?: string;
   latencyClass?: 'standard' | 'fast' | 'reasoning';
+  /** 後継が出ている旧世代。引き続き使えるが、設定画面では「旧世代」にまとめて表示する */
+  legacy?: boolean;
 }
 
 export interface AISettings {

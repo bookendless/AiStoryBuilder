@@ -1,6 +1,6 @@
 import { AIModel, AIProvider } from '../../types/ai';
 
-// OpenAIモデル定義（2026年12月9日時点の公式モデル一覧を反映）
+// OpenAIモデル定義（2026年12月31日時点の公式モデル一覧を反映）
 //
 // descriptionは利用者に見える文言なので、公式ドキュメントで裏の取れない数値・時期は書かないこと。
 // 公式のモデル個別ページにある日付は知識カットオフで、リリース日ではない。取り違えないこと。
@@ -42,6 +42,7 @@ const OPENAI_MODELS: AIModel[] = [
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
     recommendedUse: '最難関の長編構成・整合性検証、品質最優先の推敲',
     latencyClass: 'standard',
+    legacy: true,
   },
   {
     id: 'gpt-6.1-terra',
@@ -62,6 +63,7 @@ const OPENAI_MODELS: AIModel[] = [
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
     recommendedUse: '日常的な執筆・分析、複雑な構成',
     latencyClass: 'standard',
+    legacy: true,
   },
 
   // --- GPT-6 Series (2026年9月) ---
@@ -74,16 +76,18 @@ const OPENAI_MODELS: AIModel[] = [
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
     recommendedUse: '日常的な執筆・分析の主力、複雑な構成・エージェントタスク',
     latencyClass: 'standard',
+    legacy: true,
   },
   {
     id: 'gpt-6-astra',
     name: 'GPT-6 Astra',
-    description: '2026年9月登場。GPT-6 世代の最上位モデル（最新は gpt-6.2-astra。6.2 の方が安価）。1.05Mトークンコンテキスト、最大128k出力（$10/$50）。組織の管理者による有効化が必要な場合あり。',
+    description: '2026年9月登場。GPT-6 世代の最上位モデル（最新は gpt-6.3-astra。6.3 の方が安価）。1.05Mトークンコンテキスト、最大128k出力（$10/$50）。組織の管理者による有効化が必要な場合あり。',
     contextWindow: 1050000,
     maxOutputTokens: 128000,
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
     recommendedUse: '最難関の長編構成・整合性検証、品質最優先の推敲',
     latencyClass: 'standard',
+    legacy: true,
   },
   {
     id: 'gpt-6-luna',
@@ -106,6 +110,7 @@ const OPENAI_MODELS: AIModel[] = [
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
     recommendedUse: '最も複雑な実装・分析・エージェントタスク',
     latencyClass: 'standard',
+    legacy: true,
   },
   {
     id: 'gpt-5.6-terra',
@@ -116,6 +121,7 @@ const OPENAI_MODELS: AIModel[] = [
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
     recommendedUse: '日常的な執筆・分析の主力、エージェントタスク',
     latencyClass: 'standard',
+    legacy: true,
   },
   {
     id: 'gpt-5.6-luna',
@@ -126,18 +132,20 @@ const OPENAI_MODELS: AIModel[] = [
     capabilities: ['テキスト', 'ビジョン', 'コード', '高度推論'],
     recommendedUse: '高速な文章生成、コスト効率重視のタスク',
     latencyClass: 'fast',
+    legacy: true,
   },
 
   // --- GPT-5.5 / 5.4 Series (Previous Generation) ---
   {
     id: 'gpt-5.5',
     name: 'GPT-5.5',
-    description: '2026年4月下旬登場の旧フラッグシップ（gpt-6-solへの移行を推奨）。1.05Mトークンコンテキスト。',
+    description: '2026年4月下旬登場の旧フラッグシップ（gpt-6.2-solへの移行を推奨）。1.05Mトークンコンテキスト。',
     contextWindow: 1050000,
     maxOutputTokens: 128000,
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
     recommendedUse: '複雑な実装、リファクタリング、分析、エージェントタスク',
     latencyClass: 'standard',
+    legacy: true,
   },
   {
     id: 'gpt-5.4',
@@ -148,6 +156,7 @@ const OPENAI_MODELS: AIModel[] = [
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
     recommendedUse: '複雑な実装、リファクタリング、分析、エージェントタスク',
     latencyClass: 'standard',
+    legacy: true,
   },
   {
     id: 'gpt-5.4-mini',
@@ -158,80 +167,54 @@ const OPENAI_MODELS: AIModel[] = [
     capabilities: ['テキスト', 'ビジョン', 'コード'],
     recommendedUse: '高速なコード生成、チャットボット、大量データ処理',
     latencyClass: 'fast',
+    legacy: true,
   },
   {
     id: 'gpt-5.4-nano',
     name: 'GPT-5.4 nano',
-    description: '2026年3月登場。最速・最安価なGPT-5.4ファミリー。400kトークンコンテキスト。',
+    description: '2026年3月登場。【終了予定】2027年4月1日に提供終了。gpt-6-lunaへの移行を推奨。400kトークンコンテキスト。',
     contextWindow: 400000,
     maxOutputTokens: 128000,
     capabilities: ['テキスト'],
     recommendedUse: '単純なテキスト生成、高速な応答',
     latencyClass: 'fast',
+    legacy: true,
   },
 
-  // --- Reasoning Models ---
-  {
-    id: 'o4-mini',
-    name: 'OpenAI o4-mini',
-    description: '【移行推奨】2026年10月23日にスナップショット提供終了予定。gpt-5.6-terraへの移行を推奨。高スループット向け推論特化モデル。200kトークンコンテキスト。',
-    contextWindow: 200000,
-    maxOutputTokens: 100000,
-    capabilities: ['テキスト', '高度推論', 'コード'],
-    recommendedUse: '科学・数学・コーディングの高速推論、大量処理',
-    latencyClass: 'fast',
-  },
-  {
-    id: 'o3',
-    name: 'OpenAI o3',
-    description: '【移行推奨】2026年12月11日にスナップショット提供終了予定。gpt-5.6-solへの移行を推奨。推論特化フラッグシップモデル。200kトークンコンテキスト。最大100k出力。',
-    contextWindow: 200000,
-    maxOutputTokens: 100000,
-    capabilities: ['テキスト', '高度推論', 'コード'],
-    recommendedUse: '最高難易度の論理・数学・科学タスク',
-    latencyClass: 'standard',
-  },
-  {
-    id: 'o3-mini',
-    name: 'OpenAI o3-mini',
-    description: '【移行推奨】2026年10月23日にスナップショット提供終了予定。gpt-5.6-lunaへの移行を推奨。コーディングと論理推論に特化した軽量推論モデル。200kトークンコンテキスト。',
-    contextWindow: 200000,
-    maxOutputTokens: 100000,
-    capabilities: ['テキスト', '推論', 'コード'],
-    recommendedUse: '論理パズルの解決、コード検証',
-    latencyClass: 'fast',
-  },
 
   // --- Legacy Models ---
   {
     id: 'gpt-5.2',
     name: 'GPT-5.2',
-    description: '【移行推奨】旧世代のフラッグシップ。gpt-6-solへの移行を推奨。400kトークンコンテキスト、最大128k出力。',
+    description: '【移行推奨】旧世代のフラッグシップ。gpt-6.2-solへの移行を推奨。400kトークンコンテキスト、最大128k出力。',
     contextWindow: 400000,
     maxOutputTokens: 128000,
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
     recommendedUse: '複雑な実装、リファクタリング、分析、エージェントタスク',
     latencyClass: 'standard',
+    legacy: true,
   },
   {
     id: 'gpt-4o',
     name: 'GPT-4o',
-    description: '【移行推奨】旧世代モデル。gpt-6-solへの移行を推奨。',
+    description: '【終了予定】2027年1月14日に提供終了。gpt-6-lunaへの移行を推奨。',
     contextWindow: 128000,
     maxOutputTokens: 16384,
     capabilities: ['テキスト', 'ビジョン', '高度推論'],
     recommendedUse: '重要なドキュメント作成、精密な指示の実行',
     latencyClass: 'standard',
+    legacy: true,
   },
   {
     id: 'gpt-4o-mini',
     name: 'GPT-4o Mini',
-    description: '【移行推奨】旧世代モデル。gpt-6-lunaへの移行を推奨。',
+    description: '【終了予定】2027年1月14日に提供終了。gpt-6-lunaへの移行を推奨。',
     contextWindow: 128000,
     maxOutputTokens: 16384,
     capabilities: ['テキスト', 'ビジョン', '高度推論'],
     recommendedUse: '重要なドキュメント作成、精密な指示の実行',
     latencyClass: 'standard',
+    legacy: true,
   },
 ];
 
@@ -241,7 +224,7 @@ export const openaiProvider: AIProvider = {
   defaultModelId: 'gpt-6.2-sol',
   name: 'OpenAI GPT',
   requiresApiKey: true,
-  description: 'OpenAI Chat Completions API（このアプリでの送信経路）。gpt-6.3 Astra・gpt-6系（Astra/Sol/Luna）・gpt-5.6系（Sol/Terra/Luna）・gpt-5.4系・o3系・o4-miniを利用できます。',
+  description: 'OpenAI Chat Completions API（このアプリでの送信経路）。GPT-6.3 Astra・GPT-6.2 Sol・GPT-6.1 Terra・GPT-6 Luna と、旧世代の各モデルを利用できます。',
   apiDocsUrl: 'https://platform.openai.com/docs/api-reference/responses',
   recommendedUses: [
     '高品質な文章生成と草案執筆',

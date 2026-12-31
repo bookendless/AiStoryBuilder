@@ -57,11 +57,16 @@ it('OpenAI key currently takes precedence over the recommended Gemini provider',
   const { result } = mount();
   expect(result.current.settings.provider).toBe('openai');
 });
-it('saved Gemini 2.5 model is retained after the new-default change', () => {
+it('saved models that still work are never replaced', () => {
   vi.stubEnv('VITE_GEMINI_API_KEY', 'test-key');
-  localStorage.setItem('ai-settings', JSON.stringify({ provider: 'gemini', model: 'gemini-2.5-flash', temperature: 0.7, maxTokens: 3000 }));
+  localStorage.setItem('ai-settings', JSON.stringify({ provider: 'gemini', model: 'gemini-3.6-flash', temperature: 0.7, maxTokens: 3000 }));
   const { result } = mount();
-  expect(result.current.settings.model).toBe('gemini-2.5-flash');
+  expect(result.current.settings.model).toBe('gemini-3.6-flash');
+});
+it('a saved model that was shut down moves to its successor, with its output cap', () => {
+  localStorage.setItem('ai-settings', JSON.stringify({ provider: 'claude', model: 'claude-sonnet-4-5-20250929', temperature: 0.7, maxTokens: 999999 }));
+  const { result } = mount();
+  expect(result.current.settings).toMatchObject({ provider: 'claude', model: 'claude-sonnet-5-6', maxTokens: 128000 });
 });
 it('saved temperature 0 survives reload', () => {
   localStorage.setItem('ai-settings', JSON.stringify({ provider: 'gemini', model: 'gemini-3.8-flash', temperature: 0, maxTokens: 3000 }));
