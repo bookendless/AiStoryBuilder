@@ -1,4 +1,4 @@
-import { AIModel, AIProvider } from '../../types/ai';
+import { AIModel, AIProvider, AISettings } from '../../types/ai';
 import { isAllowedLocalEndpoint } from '../../utils/securityUtils';
 
 // ローカルLLMモデル定義
@@ -36,6 +36,15 @@ export const localProvider: AIProvider = {
   ],
   models: LOCAL_MODELS,
 };
+
+const DEFAULT_LOCAL_CONTEXT_LENGTH = 12000;
+const MIN_LOCAL_CONTEXT_LENGTH = 1000;
+
+/** ローカルLLMへ送るプロンプトの最大文字数。不正値（0・負数・未設定など）は既定値に戻して全切り詰めを防ぐ */
+export const resolveLocalPromptLimit = ({ localContextLength }: Pick<AISettings, 'localContextLength'>): number =>
+  typeof localContextLength === 'number' && localContextLength >= MIN_LOCAL_CONTEXT_LENGTH
+    ? localContextLength
+    : DEFAULT_LOCAL_CONTEXT_LENGTH;
 
 export async function checkLocalLLMConnectivity(endpoint: string): Promise<boolean> {
   // 接続先はユーザーが自由入力できるため、送信前に必ずローカル/私的アドレスか検証する。

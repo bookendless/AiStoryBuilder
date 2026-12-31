@@ -20,6 +20,18 @@ export const isOpenAIReasoningModel = (model: string): boolean => {
 };
 
 /**
+ * 音声ファイルを直接聴けるモデルか（公式ドキュメントで 2026-12-31 に確認）。
+ *
+ * - Gemini: 全モデル
+ * - OpenAI: GPT-6.3 Astra だけ（Responses API の Audio understanding）
+ * - Claude / Grok / サブスク枠 / ローカルLLM（Ollama・LM Studio）: 会話のAPIに音声を渡せない
+ *
+ * 新しいモデルが音声に対応したらここへ足す。足し忘れても文字起こし経由で動く。
+ */
+export const modelAcceptsAudio = (model: string, provider: string): boolean =>
+  provider === 'gemini' || (provider === 'openai' && /^gpt-6\.3-astra(?:-|$)/.test(model));
+
+/**
  * モデルが temperature パラメータを受け付けるか判定する。
  * 非対応モデルに temperature を送ると 400 になるため、リクエストボディから省略する。
  *

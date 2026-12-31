@@ -175,6 +175,15 @@ export interface OpenAIErrorResponse {
   };
 }
 
+/** OpenAI Responses API の応答（音声入力で使う分だけ） */
+export interface OpenAIResponsesResult {
+  status?: string;
+  output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+  incomplete_details?: { reason?: string } | null;
+  error?: { message?: string } | null;
+  usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number };
+}
+
 // Claude API レスポンス型
 export interface ClaudeRequestBody {
   model: string;

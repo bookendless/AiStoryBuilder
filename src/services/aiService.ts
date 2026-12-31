@@ -1,4 +1,4 @@
-import { AIRequest, AIResponse, AISettings, OpenAIRequestBody, OpenAIResponse, OpenAIErrorResponse, ClaudeRequestBody, ClaudeResponse, ClaudeErrorResponse, GeminiRequestBody, GeminiResponse, GeminiErrorResponse, GeminiPromptFeedback, GeminiSafetyRating, LocalLLMRequestBody, LocalLLMResponse, LocalLLMErrorResponse } from '../types/ai';
+import { AIRequest, AIResponse, AISettings, OpenAIRequestBody, OpenAIResponse, OpenAIErrorResponse, OpenAIResponsesResult, ClaudeRequestBody, ClaudeResponse, ClaudeErrorResponse, GeminiRequestBody, GeminiResponse, GeminiErrorResponse, GeminiPromptFeedback, GeminiSafetyRating, LocalLLMRequestBody, LocalLLMResponse, LocalLLMErrorResponse } from '../types/ai';
 import { AIStreamDecoder, responseMetadata, getAIResponseIssue } from './aiResponseMetadata';
 import { EvaluationRequest, EvaluationResult } from '../types/evaluation';
 import { retryApiCall, getUserFriendlyErrorMessage, isRetryableAIError } from '../utils/apiUtils';
@@ -16,8 +16,17 @@ import { normalizeWeaknessDetails } from './evaluation/normalizeWeaknessDetails'
 import { modelSupportsTemperature, isOpenAIReasoningModel } from '../utils/modelCapabilities';
 import { resolveMaxOutputTokens, providerRequiresApiKey, isSubscriptionProvider } from './providers';
 import { callClaudeCli, callGeminiCli } from './cliProviderService';
+import { resolveLocalPromptLimit } from './providers/local';
 import { callChatGptPlan } from './chatgptPlanService';
 
+/** 文字起こし専用のAPIを持つ会社（Gemini は通常の生成APIで音声を聴くため含まない） */
+export type SpeechToTextProvider = 'openai' | 'grok';
+
+// OpenAI の whisper-1 と gpt-4o-transcribe 系は 2027-02-26 に停止するため、後継の gpt-transcribe を使う
+const SPEECH_TO_TEXT_APIS: Record<SpeechToTextProvider, { label: string; origin: string; devProxy: string; path: string; model: string }> = {
+  openai: { label: 'OpenAI', origin: 'https://api.openai.com', devProxy: '/api/openai', path: '/v1/audio/transcriptions', model: 'gpt-transcribe' },
+  grok: { label: 'xAI', origin: 'https://api.x.ai', devProxy: '/api/xai', path: '/v1/stt', model: 'grok-voice-transcribe-2.0' },
+};
 
 class AIService {
   // モデル名に基づいてmax_tokensとmax_completion_tokensを切り替えるヘルパー関数
@@ -63,36 +72,33 @@ class AIService {
   }
 
   /**
-   * Whisper APIを使用して音声をテキストに変換する
+   * 音声ファイルを文字起こし専用のAPIでテキストに変換する
    * @param audioFile 音声ファイル
-   * @param apiKey OpenAI APIキー
-   * @returns 変換されたテキスト
+   * @param apiKey 暗号化済みのAPIキー
+   * @param provider 文字起こしに使う会社
    */
-  async transcribeAudio(audioFile: File, apiKey: string): Promise<string> {
+  async transcribeAudio(audioFile: File, apiKey: string, provider: SpeechToTextProvider = 'openai'): Promise<string> {
     // Tauri環境検出（Tauri 2対応）
     const isTauriEnv = typeof window !== 'undefined' &&
       ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
 
+    const { label, origin, devProxy, path, model } = SPEECH_TO_TEXT_APIS[provider];
     // 開発環境（ブラウザ）ではプロキシ経由、Tauri環境では直接アクセス
-    const apiUrl = isTauriEnv || !import.meta.env.DEV
-      ? 'https://api.openai.com/v1/audio/transcriptions'
-      : '/api/openai/v1/audio/transcriptions';
+    const apiUrl = `${isTauriEnv || !import.meta.env.DEV ? origin : devProxy}${path}`;
 
     try {
-
-      // FormDataを作成
+      // 言語は指定せず自動判定に任せる。応答はどちらの会社も { text } を含む JSON。
+      // xAI は file より後ろの項目を無視することがあるため、file は必ず最後に入れる
       const formData = new FormData();
+      formData.append('model', model);
       formData.append('file', audioFile);
-      formData.append('model', 'whisper-1');
-      formData.append('language', 'ja'); // 日本語を指定
-      formData.append('response_format', 'text'); // テキスト形式で返す
 
       // APIキーの復号化（AES-GCM暗号化対応）
       const decryptedApiKey = await this.decryptApiKeyOrThrow(apiKey);
 
       // 開発環境のみログ出力（機密情報をマスク）
       if (import.meta.env.DEV) {
-        console.log('Whisper API Request:', {
+        console.log(`${label} transcription request:`, {
           fileName: audioFile.name,
           fileSize: audioFile.size,
           fileType: audioFile.type,
@@ -101,7 +107,7 @@ class AIService {
       }
 
       // multipart/form-data形式でリクエストを送信
-      const response = await httpService.postFormData<string>(
+      const response = await httpService.postFormData<{ text?: string } | string>(
         apiUrl,
         formData,
         {
@@ -162,13 +168,12 @@ class AIService {
           category = 'invalid_request';
         }
 
-        throw new APIError(`Whisper API エラー: ${errorMessage}`, category, `WHISPER_${response.status}`, errorData);
+        throw new APIError(`${label} 文字起こしAPI エラー: ${errorMessage}`, category, `TRANSCRIPTION_${response.status}`, errorData);
       }
 
-      // レスポンスはテキスト形式で返される
       const transcription = typeof response.data === 'string'
         ? response.data
-        : String(response.data);
+        : response.data?.text;
 
       if (!transcription || transcription.trim().length === 0) {
         throw new APIError('音声の文字起こし結果が空です。音声ファイルに音声が含まれているか確認してください。', 'invalid_request', 'EMPTY_TRANSCRIPTION');
@@ -185,7 +190,7 @@ class AIService {
         throw error;
       }
       logError(error, {
-        category: 'whisper',
+        category: 'transcription',
         context: { endpoint: apiUrl, method: 'POST' },
       });
 
@@ -193,7 +198,7 @@ class AIService {
       if (error instanceof Error) {
         // ネットワークエラーの場合
         if (error.message.includes('ネットワークエラー') || error.message.includes('fetch') || error.message.includes('Failed to fetch')) {
-          throw new APIError('Whisper APIへの接続に失敗しました。ネットワーク接続を確認してください。', 'network', 'NETWORK_ERROR', error);
+          throw new APIError(`${label} の文字起こしAPIへの接続に失敗しました。ネットワーク接続を確認してください。`, 'network', 'NETWORK_ERROR', error);
         }
 
         // タイムアウトエラーの場合
@@ -202,7 +207,7 @@ class AIService {
         }
 
         // その他のエラー
-        throw new APIError(`音声の文字起こしに失敗しました: ${error.message}`, 'unknown', 'WHISPER_ERROR', error);
+        throw new APIError(`音声の文字起こしに失敗しました: ${error.message}`, 'unknown', 'TRANSCRIPTION_ERROR', error);
       }
 
       throw new APIError('音声の文字起こしに失敗しました。不明なエラーが発生しました。', 'unknown', 'UNKNOWN_ERROR', error);
@@ -229,6 +234,9 @@ class AIService {
       : '/api/openai/v1/chat/completions';
 
     try {
+      if (request.audio) {
+        return await this.callOpenAIWithAudio(request, apiKey, isTauriEnv);
+      }
 
       // 画像がある場合のメッセージ構築
       let userContent: string | Array<{ type: 'text' | 'image_url'; text?: string; image_url?: { url: string } }>;
@@ -407,6 +415,44 @@ class AIService {
         error: errorInfo.message,
       };
     }
+  }
+
+  /**
+   * 音声を直接聴けるモデル（GPT-6.3 Astra）へ音声を渡す。
+   * 音声を聴いて文章で答える用途は Responses API が公式の経路で、Chat Completions では案内されていない。
+   */
+  private async callOpenAIWithAudio(request: AIRequest, apiKey: string, isTauriEnv: boolean): Promise<AIResponse> {
+    const apiUrl = `${isTauriEnv || !import.meta.env.DEV ? 'https://api.openai.com' : '/api/openai'}/v1/responses`;
+    const response = await httpService.post(apiUrl, {
+      model: request.settings.model,
+      instructions: request.systemPrompt || SYSTEM_PROMPT,
+      input: [{
+        role: 'user',
+        content: [
+          { type: 'input_text', text: request.prompt },
+          ...(request.image ? [{ type: 'input_image', image_url: request.image }] : []),
+          { type: 'input_audio', audio_url: request.audio },
+        ],
+      }],
+      max_output_tokens: resolveMaxOutputTokens(request.settings),
+      store: false,
+    }, {
+      headers: { 'Authorization': `Bearer ${apiKey}` },
+      timeout: request.timeout ?? 180000,
+      signal: request.signal,
+    });
+
+    const data = response.data as OpenAIResponsesResult;
+    const parts = (data.output ?? []).filter(item => item.type === 'message').flatMap(item => item.content ?? []);
+    const reason = parts.some(part => part.type === 'refusal') ? 'content_filter'
+      : data.status === 'completed' ? 'stop'
+        : data.incomplete_details?.reason === 'max_output_tokens' ? 'length'
+          : data.incomplete_details?.reason ?? data.status;
+    return {
+      content: parts.filter(part => part.type === 'output_text').map(part => part.text ?? '').join(''),
+      ...responseMetadata({ stop_reason: reason, usage: data.usage }),
+      ...(data.error?.message ? { error: `OpenAI API エラー: ${data.error.message}` } : {}),
+    };
   }
 
   private async callClaude(request: AIRequest): Promise<AIResponse> {
@@ -719,7 +765,8 @@ class AIService {
         // Base64データURLからBase64部分とMIMEタイプを抽出
         const match = request.audio.match(/^data:([^;]+);base64,(.+)$/);
         if (match) {
-          const mimeType = match[1];
+          // M4A は Gemini では audio/m4a として渡す（audio/mp4 は対応形式の一覧に無い）
+          const mimeType = match[1] === 'audio/mp4' ? 'audio/m4a' : match[1];
           const base64Data = match[2];
           parts.push({
             inline_data: {
@@ -1062,14 +1109,7 @@ class AIService {
 
       // プロンプトの長さを制限（Local LLMのコンテキスト長に依存）
       // ユーザー設定があればそれを優先。未設定時は最近のローカルモデルを考慮した既定値を使用。
-      const DEFAULT_LOCAL_CONTEXT_LENGTH = 12000;
-      const MIN_LOCAL_CONTEXT_LENGTH = 1000;
-      // 不正値（0・負数・未設定など）は既定値にフォールバックして全切り詰めを防ぐ
-      const configuredContextLength = request.settings.localContextLength;
-      const maxPromptLength =
-        typeof configuredContextLength === 'number' && configuredContextLength >= MIN_LOCAL_CONTEXT_LENGTH
-          ? configuredContextLength
-          : DEFAULT_LOCAL_CONTEXT_LENGTH;
+      const maxPromptLength = resolveLocalPromptLimit(request.settings);
       const isPromptTruncated = request.prompt.length > maxPromptLength;
       const truncatedPrompt = isPromptTruncated
         ? request.prompt.substring(0, maxPromptLength) + '\n\n[プロンプトが長すぎるため省略されました]'

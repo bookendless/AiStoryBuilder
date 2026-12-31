@@ -9,7 +9,7 @@ import { AIModel, AIProvider } from '../../types/ai';
 // AIModel[] の注釈は、旧フィールド名 maxTokens の残存をコンパイルエラーにするため。
 // 出力上限を超える max_tokens / max_completion_tokens は OpenAI API では 400 になる。
 const OPENAI_MODELS: AIModel[] = [
-  // --- GPT-6.2 / 6.1 Series (Current Generation) ---
+  // --- GPT-6.3 / 6.2 / 6.1 Series (Current Generation) ---
   // 先頭はプロバイダー切替時の既定モデルになる（AISettings が models[0] を選ぶ）。
   // Astra は高価なため先頭に置かず、GPT-6 Sol と同価格の GPT-6.2 Sol を既定にする。
   // GPT-6.2 系は reasoning effort に none を指定できない（このアプリは effort を送らないので影響なし）
@@ -24,9 +24,19 @@ const OPENAI_MODELS: AIModel[] = [
     latencyClass: 'standard',
   },
   {
+    id: 'gpt-6.3-astra',
+    name: 'GPT-6.3 Astra',
+    description: '最新のOpenAI最上位モデル。音声を直接聴けるOpenAIで唯一のモデル。1.05Mトークンコンテキスト、最大128k出力（$8/$40）。',
+    contextWindow: 1050000,
+    maxOutputTokens: 128000,
+    capabilities: ['テキスト', 'ビジョン', '音声', 'コード', 'エージェント', '高度推論'],
+    recommendedUse: '音声からの物語づくり、最難関の長編構成・整合性検証',
+    latencyClass: 'standard',
+  },
+  {
     id: 'gpt-6.2-astra',
     name: 'GPT-6.2 Astra',
-    description: '最新世代のOpenAI最上位モデル。最も難しい作業向け。1.05Mトークンコンテキスト、最大128k出力（$8/$40）。',
+    description: '1つ前のOpenAI最上位モデル（最新は gpt-6.3-astra）。最も難しい作業向け。1.05Mトークンコンテキスト、最大128k出力（$8/$40）。',
     contextWindow: 1050000,
     maxOutputTokens: 128000,
     capabilities: ['テキスト', 'ビジョン', 'コード', 'エージェント', '高度推論'],
@@ -231,7 +241,7 @@ export const openaiProvider: AIProvider = {
   defaultModelId: 'gpt-6.2-sol',
   name: 'OpenAI GPT',
   requiresApiKey: true,
-  description: 'OpenAI Chat Completions API（このアプリでの送信経路）。gpt-6系（Astra/Sol/Luna）・gpt-5.6系（Sol/Terra/Luna）・gpt-5.4系・o3系・o4-miniを利用できます。',
+  description: 'OpenAI Chat Completions API（このアプリでの送信経路）。gpt-6.3 Astra・gpt-6系（Astra/Sol/Luna）・gpt-5.6系（Sol/Terra/Luna）・gpt-5.4系・o3系・o4-miniを利用できます。',
   apiDocsUrl: 'https://platform.openai.com/docs/api-reference/responses',
   recommendedUses: [
     '高品質な文章生成と草案執筆',

@@ -5,11 +5,11 @@ import { OptimizedImage } from './OptimizedImage';
 import { compressImage } from '../utils/performanceUtils';
 import { useToast } from './useToast';
 import { useAI } from '../contexts/useAI';
-import { providerAcceptsMediaInput, providerRequiresApiKey } from '../services/providers';
-import { aiService } from '../services/aiService';
-import { MEDIA_PROMPT_CAP } from '../services/prompts/media';
-import { parseStoryProposal, validateStoryProposal, StoryProposal } from '../utils/storyProposalParser';
+import { providerAcceptsMediaInput } from '../services/providers';
+import { createStoryFromAudio, resolveAudioRoute, TranscriberId } from '../services/storyMediaService';
+import { StoryProposal } from '../utils/storyProposalParser';
 import { AILoadingIndicator } from './common/AILoadingIndicator';
+import { AudioRouteNotice } from './common/AudioRouteNotice';
 
 interface AudioImageToStoryModalProps {
   isOpen: boolean;
@@ -25,12 +25,15 @@ export const AudioImageToStoryModal: React.FC<AudioImageToStoryModalProps> = ({
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [customPrompt, setCustomPrompt] = useState('');
+  const [transcriber, setTranscriber] = useState<TranscriberId | ''>('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState('');
   const audioInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const { settings } = useAI();
   const { showError, showSuccess } = useToast();
+  const imageSupported = providerAcceptsMediaInput(settings.provider);
+  const canAnalyze = imageSupported && (resolveAudioRoute(settings).kind !== 'choose' || transcriber !== '');
 
   // ファイルをBase64に変換
   const fileToBase64 = (file: File): Promise<string> => {
@@ -136,88 +139,18 @@ export const AudioImageToStoryModal: React.FC<AudioImageToStoryModalProps> = ({
       return;
     }
 
-    // 対応プロバイダーとモデルの確認（Gemini 3.0 Proのみ）
-    const isGeminiSupported = settings.provider === 'gemini' && settings.model.includes('gemini-3');
-
-    if (!isGeminiSupported) {
-      showError('音声と画像の同時解析にはGemini 3系のモデルが必要です。AI設定でGemini 3系（gemini-3.1-pro-preview など）を選択してください。', 7000, {
-        title: '対応モデルエラー',
-        details: '音声と画像の同時解析機能はGemini 3系（gemini-3.1-pro-preview など）のみに対応しています。',
-      });
-      return;
-    }
-
     setIsAnalyzing(true);
     setAnalysisProgress('音声と画像を分析中...');
 
     try {
-      if (!providerAcceptsMediaInput(settings.provider)) {
-        throw new Error('選択中のプロバイダー（サブスクリプション）は画像・音声の入力に対応していません。AI設定で APIキーのプロバイダーかローカルLLMを選んでください。');
-      }
-      // AI設定の確認（apiKeysから、またはapiKeyから取得）
-      const needsApiKey = providerRequiresApiKey(settings.provider);
-      const apiKeyForProvider = needsApiKey
-        ? (settings.apiKeys?.[settings.provider] || settings.apiKey)
-        : '';
-      if (!apiKeyForProvider && needsApiKey) {
-        throw new Error('AI設定でAPIキーを設定してください。');
-      }
-
-      // 音声ファイルをBase64に変換
-      const audioBase64 = await fileToBase64(audioFile);
-
-      // MIMEタイプを決定
-      let audioMimeType = 'audio/mpeg';
-      if (audioFile.type) {
-        audioMimeType = audioFile.type;
-      } else if (audioFile.name.match(/\.wav$/i)) {
-        audioMimeType = 'audio/wav';
-      } else if (audioFile.name.match(/\.m4a$/i)) {
-        audioMimeType = 'audio/mp4';
-      }
-
-      // data:形式のURLに変換
-      const audioBase64Data = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
-      const audioDataUrl = `data:${audioMimeType};base64,${audioBase64Data}`;
-
-      // プロンプトを構築
-      const prompt = aiService.buildPrompt('audioImageToStory', 'analyze', {
-        customPrompt: customPrompt.trim() ? `\n【ユーザーからの追加指示】\n${customPrompt}\n` : ''
-      });
-
-      // AIサービスにリクエスト（音声と画像の両方を送信）
-      const response = await aiService.generateContent({
-        prompt,
+      const proposal = await createStoryFromAudio({
         settings,
-        type: 'audioImageToStory',
+        audioFile,
         image: imagePreviewUrl,
-        audio: audioDataUrl,
-        timeout: 180000, // 3分のタイムアウト（音声と画像の解析は時間がかかる可能性がある）
-        maxPromptLength: MEDIA_PROMPT_CAP,
+        customPrompt,
+        transcriber: transcriber || undefined,
+        onProgress: setAnalysisProgress,
       });
-
-      if (response.error) {
-        throw new Error(response.error);
-      }
-
-      if (!response.content) {
-        throw new Error('AIからの応答が空です');
-      }
-
-      setAnalysisProgress('物語を生成中...');
-
-      // プロジェクト提案をパース
-      const proposal = parseStoryProposal(response.content);
-
-      if (!proposal) {
-        throw new Error('プロジェクト提案の解析に失敗しました');
-      }
-
-      // バリデーション
-      const validation = validateStoryProposal(proposal);
-      if (!validation.valid) {
-        throw new Error(`プロジェクト提案の検証に失敗しました: ${validation.errors.join(', ')}`);
-      }
 
       showSuccess('物語プロジェクトの提案が生成されました！', 3000);
       onProposalGenerated(proposal);
@@ -261,6 +194,7 @@ export const AudioImageToStoryModal: React.FC<AudioImageToStoryModalProps> = ({
       setAudioFile(null);
       setImagePreviewUrl(null);
       setCustomPrompt('');
+      setTranscriber('');
       setIsAnalyzing(false);
       setAnalysisProgress('');
       if (audioInputRef.current) {
@@ -296,11 +230,16 @@ export const AudioImageToStoryModal: React.FC<AudioImageToStoryModalProps> = ({
         <div className="bg-gradient-to-r from-purple-50 to-indigo-50 dark:from-purple-900/20 dark:to-indigo-900/20 border border-purple-200 dark:border-purple-800 rounded-lg p-4">
           <p className="text-sm text-purple-800 dark:text-purple-200 font-['Noto_Sans_JP']">
             音声ファイルと画像ファイルの両方をアップロードすると、AIが音声と画像を統合的に分析して物語プロジェクトの提案を生成します。
-            <br />
-            <span className="text-xs mt-2 block">
-              ※ 音声と画像の同時解析にはGemini 3系（gemini-3.1-pro-preview など）が必要です。
-            </span>
           </p>
+          <div className="mt-2 text-purple-800 dark:text-purple-200 font-['Noto_Sans_JP']">
+            {imageSupported ? (
+              <AudioRouteNotice settings={settings} transcriber={transcriber} onTranscriberChange={setTranscriber} disabled={isAnalyzing} />
+            ) : (
+              <p className="text-xs font-medium">
+                選択中のAI（サブスクリプション）は画像の入力に対応していません。AI設定で APIキーのプロバイダーかローカルLLMを選んでください。
+              </p>
+            )}
+          </div>
         </div>
 
         {/* 音声ファイルアップロードエリア */}
@@ -471,7 +410,7 @@ export const AudioImageToStoryModal: React.FC<AudioImageToStoryModalProps> = ({
             <button
               type="button"
               onClick={handleAnalyze}
-              disabled={isAnalyzing}
+              disabled={isAnalyzing || !canAnalyze}
               className="flex-1 px-4 py-3 bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-600 text-white rounded-lg hover:scale-105 transition-all duration-200 shadow-lg font-['Noto_Sans_JP'] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
             >
               {isAnalyzing ? (
