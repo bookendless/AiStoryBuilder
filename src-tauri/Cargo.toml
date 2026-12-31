@@ -1,6 +1,6 @@
 [package]
 name = "ai-story-builder"
-version = "2.4.0"
+version = "2.4.1"
 description = "AIを活用した小説創作支援アプリケーション"
 authors = ["AI Story Builder Team"]
 license = "MIT"
@@ -14,17 +14,18 @@ name = "ai_story_builder_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.6.2", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
-tauri = { version = "2.11.2", features = [] }
-tauri-plugin-http = "2.5.9"
-tauri-plugin-dialog = "2.7.1"
-tauri-plugin-fs = "2.5.1"
-tauri-plugin-store = "2.4.3"
+tauri = { version = "2.13.1", features = [] }
+# JS 側（package.json の @tauri-apps/plugin-*）とメジャー・マイナーを必ず揃える。ずれると実行時に IPC が壊れる
+tauri-plugin-http = "2.10.0"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-fs = "2.8.0"
+tauri-plugin-store = "2.5.1"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
-tauri-plugin-process = "2"
+tauri-plugin-process = "2.4.0"
 
 [profile.release]
 opt-level = "z"
@@ -39,11 +40,14 @@ panic = "abort"
 custom-protocol = ["tauri/custom-protocol"]
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "2"
+tauri-plugin-updater = "2.14.1"
 # サブスク枠の AI CLI を子プロセスとして起動する（cli_provider.rs）。tauri が既に依存している版を使う
 tokio = { version = "1", features = ["process", "io-util", "sync", "time", "macros", "rt"] }
 # Sign in with ChatGPT（chatgpt_plan.rs）。トークンは WebView に渡さず Rust 側だけで扱う
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+# 内蔵のルート証明書に加えて OS の証明書ストアも信頼する。セキュリティソフトや社内プロキシが
+# HTTPS を検査する環境では、OS 側にだけ登録された証明書で通信が中継されるため
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json"] }
+tauri-plugin-http = { version = "2.10.0", features = ["rustls-tls-native-roots"] }
 sha2 = "0.10"
 base64 = "0.22"
 rand = "0.9"
