@@ -66,8 +66,8 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: ${{ github.ref_name }}
           releaseBody: |
-            APIキーで AI を使うと「missing client-config header」と出て失敗する不具合を修正しました。
-            ノートン360 などのセキュリティソフトが HTTPS 通信を検査する PC でも、APIキーで接続できるようにしました。
+            Android 版の APK に署名を付け、スマートフォンへインストールできるようにしました。
+            Windows 版の内容は 2.4.1（APIキーで AI に接続できない不具合の修正）と同じです。
 
             Windows 版インストーラーと Android 版 APK です。
 
