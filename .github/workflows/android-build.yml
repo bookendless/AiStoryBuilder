@@ -48,6 +48,16 @@ jobs:
       - name: Android デバッグビルド
         run: npm run tauri:build:android -- --debug
 
+      - name: 署名スクリプトの確認（使い捨ての鍵）
+        # 本物の鍵を使わずに、リリースと同じ署名手順が通ることを確かめる
+        run: |
+          export ANDROID_STORE_PASSWORD=throwaway
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.keystore" -storepass "$ANDROID_STORE_PASSWORD" \
+            -alias test -keyalg RSA -keysize 2048 -validity 1 -dname CN=test
+          export ANDROID_KEYSTORE_BASE64="$(base64 -w0 "$RUNNER_TEMP/test.keystore")"
+          bash scripts/sign-android-apk.sh \
+            src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk "$RUNNER_TEMP/signed.apk"
+
       - name: APK アーティファクト アップロード
         uses: actions/upload-artifact@v4
         with:

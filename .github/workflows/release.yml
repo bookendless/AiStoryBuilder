@@ -86,6 +86,17 @@ jobs:
     needs: windows
 
     steps:
+      - name: 署名用の鍵が登録されているか確認
+        # 未署名の APK はインストールできないため、無ければビルド前に止める
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_STORE_PASSWORD" ]; then
+            echo "::error::Secrets の ANDROID_KEYSTORE_BASE64 と ANDROID_STORE_PASSWORD を登録してください"
+            exit 1
+          fi
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -120,18 +131,8 @@ jobs:
       - name: Android プロジェクト初期化
         run: npm run tauri:android:init
 
-      - name: Keystore 配置
-        run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > src-tauri/gen/android/release.keystore
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-
       - name: Android リリースビルド
         run: npm run tauri:build:android:release
-        env:
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
 
       - name: APK の出力先を確認
         # files: の glob はこれまで一度も実行されていない（過去のタグは全てビルドで落ちていた）。
@@ -140,15 +141,27 @@ jobs:
           ls -R src-tauri/gen/android/app/build/outputs/apk/ || true
           count=$(ls src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk 2>/dev/null | wc -l)
           if [ "$count" -eq 0 ]; then
-            echo "::error::APK が想定パスに見つかりません。上の ls 出力を見て files: のパスを修正してください"
+            echo "::error::APK が想定パスに見つかりません。上の ls 出力を見て署名ステップのパスを修正してください"
             exit 1
           fi
           echo "APK を ${count} 件検出しました"
 
+      - name: APK に署名
+        run: |
+          mkdir -p signed
+          bash scripts/sign-android-apk.sh \
+            src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk \
+            "signed/AI.Story.Builder_${GITHUB_REF_NAME#ver}_android.apk"
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
       - name: GitHub Release へアップロード
         uses: softprops/action-gh-release@v2
         with:
-          files: src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+          files: signed/*.apk
           # windows ジョブが作った下書きに追加する。draft を揃えないと公開版が別にできる
           draft: true
         env:
