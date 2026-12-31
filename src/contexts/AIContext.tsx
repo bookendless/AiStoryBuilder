@@ -1,6 +1,6 @@
 import React, { useState, ReactNode, useMemo, useCallback, useEffect } from 'react';
 import { AISettings } from '../types/ai';
-import { getMaxOutputTokens, providerRequiresApiKey, isSubscriptionProvider } from '../services/providers';
+import { getMaxOutputTokens, providerRequiresApiKey, isSubscriptionProvider, resolveRetiredModel } from '../services/providers';
 import { encryptApiKey, encryptApiKeyAsync } from '../utils/securityUtils';
 import { storageService } from '../services/storageService';
 import { AIContext } from './useAI';
@@ -106,6 +106,8 @@ export const AIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
       const saved = localStorage.getItem('ai-settings');
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<AISettings>;
+        // 提供終了済みのモデルのままだと生成がすべて失敗するため、公式の後継へ読み替える
+        if (parsed.provider && parsed.model) parsed.model = resolveRetiredModel(parsed.provider, parsed.model);
         // 保存値はモデルの「出力上限」で頭打ちにする。
         // 以前はコンテキスト長（最大2M）と比較していたため、事実上何も止めていなかった
         const modelMaxOutputTokens = getMaxOutputTokens(parsed.provider, parsed.model);

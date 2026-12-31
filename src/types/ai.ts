@@ -40,6 +40,8 @@ export interface AIModel {
   capabilities?: string[];
   recommendedUse?: string;
   latencyClass?: 'standard' | 'fast' | 'reasoning';
+  /** 後継が出ている旧世代。引き続き使えるが、設定画面では「旧世代」にまとめて表示する */
+  legacy?: boolean;
 }
 
 export interface AISettings {
@@ -173,6 +175,15 @@ export interface OpenAIErrorResponse {
     type?: string;
     code?: string;
   };
+}
+
+/** OpenAI Responses API の応答（音声入力で使う分だけ） */
+export interface OpenAIResponsesResult {
+  status?: string;
+  output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+  incomplete_details?: { reason?: string } | null;
+  error?: { message?: string } | null;
+  usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number };
 }
 
 // Claude API レスポンス型
