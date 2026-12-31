@@ -103,8 +103,8 @@ describe('音声から物語を作る', () => {
     expect(httpService.postFormData).not.toHaveBeenCalled();
   });
 
-  it('ローカルLLM: 長い文字起こしは縮め、出力形式の指示を残す', async () => {
-    vi.mocked(httpService.postFormData).mockResolvedValue(reply({ text: 'あ'.repeat(20000) }));
+  it.each([20000, 60000])('ローカルLLM: 長い文字起こし（%i文字）は縮め、出力形式の指示を残す', async (length) => {
+    vi.mocked(httpService.postFormData).mockResolvedValue(reply({ text: 'あ'.repeat(length) }));
     vi.mocked(httpService.post).mockResolvedValue(reply({ choices: [{ finish_reason: 'stop', message: { content: STORY } }] }));
     await run(settingsFor('local', 'local-model', ['openai'], { localContextLength: 5000 }), { transcriber: 'openai' });
     expect(call().json).toContain('audioAnalysis');
