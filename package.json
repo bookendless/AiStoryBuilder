@@ -50,7 +50,7 @@
     "tauri:build:android": "tauri android build",
     "tauri:build:android:release": "tauri android build",
     "tauri:build:android:windows": "node scripts/android-build-windows.js",
-    "tauri:android:init": "tauri android init",
+    "tauri:android:init": "tauri android init && node scripts/copy-android-icons.js",
     "android:create-keystore": "node scripts/create-android-keystore.js"
   },
   "overrides": {
