@@ -93,7 +93,8 @@ const buildMediaPrompt = (
   window.dispatchEvent(new CustomEvent('ai:prompt-truncated', {
     detail: { originalLength: prompt.length, maxLength: limit, adjustable: true },
   }));
-  return build(transcript.slice(0, Math.max(0, transcript.length - (prompt.length - limit))));
+  // buildPrompt は長い変数を途中で縮めるため、prompt.length からの逆算ではなく残り枠で切る
+  return build(transcript.slice(0, Math.max(0, limit - build('').length)));
 };
 
 export interface StoryFromAudioOptions {
