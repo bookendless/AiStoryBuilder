@@ -1,0 +1,49 @@
+name: Windows Preview Build
+
+# リリース前に Windows 実機で試すための実行ファイルを作る（公開も署名もしない）。
+# 出来上がりは実行結果ページの Artifacts からダウンロードする。
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src-tauri/**'
+      - 'package-lock.json'
+      - '.github/workflows/windows-preview.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        # identifier を変え、インストール済みの正式版とデータを共有しないようにする
+        shell: bash
+        run: |
+          echo '{"productName":"AI Story Builder Preview","identifier":"com.aistorybuilder.preview"}' > preview.json
+          npx tauri build --no-bundle --config preview.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AiStoryBuilder-windows-preview
+          path: src-tauri/target/release/*.exe
+          if-no-files-found: error
+          retention-days: 14
